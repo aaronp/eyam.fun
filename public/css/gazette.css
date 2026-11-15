@@ -1,0 +1,40 @@
+/* Gazette / almanac: small dense type, eight ruled columns, notices, tables and boxed advertisements. */
+newspaper-shell {
+  --cols: 8;
+  --paper: #F1E9D6; --ink: #24201A; --accent: #6E2B1E; --rule: #24201A; --muted: #5E5545; --desk: #D9CFB8;
+  --masthead-font: 'IM Fell English SC', 'IM Fell English', Georgia, serif;
+  --display-font: 'IM Fell English', Georgia, serif;
+  --body-font: 'IM Fell English', Georgia, serif;
+  --ui-font: 'IM Fell English', Georgia, serif;
+  --row-gap: 14px; --col-gap: 16px;
+}
+body { padding: 24px 0; }
+news-story { gap: 4px; }
+news-story::before { content: ''; position: absolute; left: -8px; top: 0; bottom: 0; border-left: 1px solid var(--rule); }
+news-story > [slot='kicker'] { font: 400 11px var(--masthead-font); letter-spacing: .12em; text-align: center; }
+news-story > [slot='headline'] { font: 400 16px/1.15 var(--masthead-font); text-align: center; letter-spacing: .03em; text-wrap: balance; }
+news-story[size='lead'] > [slot='headline'] { font-size: clamp(22px, 2.4vw, 30px); }
+news-story[size='feature'] > [slot='headline'] { font-size: 20px; }
+news-story > [slot='headline']::after { content: '—'; display: block; font-size: 12px; margin-top: 2px; }
+news-story > [slot='deck'] { font: italic 14px/1.3 var(--display-font); text-align: center; }
+news-story > [slot='byline'] { font: italic 12px var(--display-font); text-align: center; }
+news-story > [slot='body'] { font: 13px/1.38 var(--body-font); text-align: justify; hyphens: auto; column-gap: 16px; column-rule: 1px solid var(--rule); }
+news-story > [slot='body'] p { text-indent: 1em; margin: 0 0 .35em; }
+news-story > [slot='body'] p:first-child { text-indent: 0; }
+news-story > [slot='body'] p:first-child::first-letter { font: 400 1.9em/1 var(--masthead-font); }
+news-story[size='lead'] > [slot='body'] { columns: 3; }
+news-story[size='feature'] > [slot='body'] { columns: 2; }
+news-story > [slot='media'] figcaption { font: italic 11px var(--display-font); text-align: center; }
+news-story.notice { padding: 6px 8px; border: 1px solid var(--rule); outline: 1px solid var(--rule); outline-offset: 2px; }
+news-story.notice::before { display: none; }
+news-story.advert { padding: 10px; border: 3px double var(--rule); text-align: center; font-family: var(--display-font); }
+news-story.advert::before { display: none; }
+news-story.advert .big { font: 400 24px/1.05 var(--masthead-font); letter-spacing: .05em; }
+.engraving { background: repeating-linear-gradient(115deg, var(--ink) 0 1px, transparent 1px 4px), repeating-linear-gradient(25deg, rgb(36 32 26 / .55) 0 1px, transparent 1px 5px), #cbbd9d; }
+table.almanac { width: 100%; border-collapse: collapse; font: 12px/1.35 var(--body-font); font-variant-numeric: tabular-nums oldstyle-nums; }
+table.almanac caption { font: 400 13px var(--masthead-font); letter-spacing: .08em; padding-bottom: 4px; }
+table.almanac th { font: italic 400 11px var(--display-font); border-bottom: 1px solid var(--rule); text-align: left; padding: 2px 3px; }
+table.almanac td { border-bottom: 1px dotted var(--rule); padding: 2px 3px; }
+table.almanac td.n, table.almanac th.n { text-align: right; }
+.fleuron { text-align: center; font-size: 14px; letter-spacing: .6em; color: var(--accent); }
+@media (max-width: 980px) { news-story[size='lead'] > [slot='body'] { columns: 2; } }
