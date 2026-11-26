@@ -37,7 +37,7 @@ function teaser(b: ResolvedBlock, ctx: RenderCtx): string {
 
 function crossword(b: ResolvedBlock): string {
   try {
-    const d = JSON.parse(b.data ?? b.body) as { title?: unknown; grid?: unknown };
+    const d = JSON.parse(b.data ?? '') as { title?: unknown; grid?: unknown };
     if (typeof d.title !== 'string' || !Array.isArray(d.grid) || !d.grid.every((r) => typeof r === 'string')) throw new Error('shape');
     const rows = (d.grid as string[]).map((r) =>
       `<tr>${[...r].map((c) => (c === '#' ? '<td class="black"></td>' : `<td>${esc(c)}</td>`)).join('')}</tr>`).join('');

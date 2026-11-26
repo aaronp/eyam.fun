@@ -56,3 +56,20 @@ test('not found', () => {
   const h = renderPage(page([], { status: 'not-found', search: new URLSearchParams('issue=T') }));
   assert.ok(h.includes('Page not found') && h.includes('href="/?issue=T"'));
 });
+
+test('entity-encoded schemes cannot reach href', () => {
+  const md = ['[a](&#106;avascript:alert(1))', '[a](&#x6A;avascript:alert(1))', '[a](java&#115;cript:alert(1))', '[a](javascript&colon;alert(1))', '[a][r]\n\n[r]: &#106;avascript:alert(1)'];
+  for (const m of md) {
+    const h = renderMarkdown(m, (p) => p);
+    for (const bad of ['href="&#106;', 'href="&#x6A;', 'java&#115;cript', 'javascript&colon;']) assert.ok(!h.includes(bad), `${m} -> ${h}`);
+    for (const [, v] of h.matchAll(/href="([^"]*)"/g)) assert.ok(!/&(?!amp;)/.test(v!) && !/^javascript:/i.test(v!), `${m} -> ${h}`);
+  }
+});
+
+test('unknown block, body image, alt quote, teaser label', () => {
+  assert.ok(renderPage(page([blk('nope', {})])).includes('Unknown block: nope'));
+  assert.ok(renderPage(page([blk('story', {}, '![x](news/images/b.jpg)')])).includes('src="/content/news/images/b.jpg"'));
+  assert.ok(renderPage(page([blk('story', { image: 'a.jpg', alt: 'say "hi"' })])).includes('alt="say &quot;hi&quot;"'));
+  const t = blk('teaser', {}, '', { link: { headline: 'W', summary: '', href: '/n', label: 'page 2' } });
+  assert.ok(renderPage(page([t])).includes('More on page 2 →'));
+});

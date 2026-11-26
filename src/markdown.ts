@@ -13,7 +13,16 @@ export function safeUrl(u: string): string {
 }
 
 export function renderMarkdown(md: string, image: (p: string) => string, link: (href: string) => string = (h) => h): string {
-  const m = new Marked({ renderer: { html: ({ text }) => esc(text) } });
+  const m = new Marked({
+    renderer: {
+      html: ({ text }) => esc(text),
+      // Escape href/title ourselves: marked leaves `&` raw, so entity-encoded schemes would be decoded by the browser.
+      link({ href, title, tokens }) {
+        return `<a href="${esc(href)}"${title ? ` title="${esc(title)}"` : ''}>${this.parser.parseInline(tokens)}</a>`;
+      },
+      image: ({ href, title, text }) => `<img src="${esc(href)}" alt="${esc(text)}"${title ? ` title="${esc(title)}"` : ''}>`,
+    },
+  });
   m.use({
     walkTokens(t) {
       if (t.type === 'link') t.href = link(safeUrl(t.href));
