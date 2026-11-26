@@ -41,9 +41,14 @@ const main = memorySource({
   'games/c.json': '{"size":5}',
 });
 
+const weatherCalls: string[] = [];
+const weatherHead: Record<string, string> = { 'today.md': '--- include\nsrc: parts/b.md\n---\n', 'parts/b.md': 'Sunny' };
 const weather: ContentSource = {
-  get: async (p, tag) => (tag === undefined && p === 'today.md' ? 'Sunny' : null),
-  url: (p) => `w:/${p}`,
+  get: async (p, tag) => {
+    weatherCalls.push(`${p}@${tag}`);
+    return tag === undefined && Object.hasOwn(weatherHead, p) ? weatherHead[p]! : null;
+  },
+  url: (p, tag) => `w:/${tag ?? 'HEAD'}/${p}`,
 };
 const sources: Record<string, ContentSource> = {
   'mem:sport': memorySource({ '@abc/index.md': '---\ntitle: Sport at abc\n---\n' }),
@@ -87,9 +92,12 @@ test('routes and other sources', async () => {
 });
 
 test('live fallback', async () => {
+  weatherCalls.length = 0;
   const p = await load('/weather');
   assert.equal(p.blocks[0]?.body, 'Sunny');
-  assert.deepEqual(p.blocks[0]?.file, { source: 'weather', path: 'today.md', version: 'live' });
+  assert.deepEqual(p.blocks[0]?.file, { source: 'weather', path: 'parts/b.md', version: undefined });
+  assert.equal(p.asset(p.blocks[0]!.file, 'img.png'), 'w:/HEAD/parts/img.png');
+  assert.deepEqual(weatherCalls, ['today.md@live', 'today.md@undefined', 'parts/b.md@undefined']);
 });
 
 test('include relative and pinned', async () => {

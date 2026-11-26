@@ -40,6 +40,7 @@ export async function loadPage(
   const sources = new Map<string, ContentSource>([['main', opts.main]]);
   const recorded: Record<string, string> = {};
   const cache = new Map<string, Promise<string | null>>();
+  const fromHead = new Set<string>();
   const path = normalizePath(url.pathname);
   const page: LoadedPage = {
     status: 'ok', path: path ?? url.pathname, search, style: 'broadsheet', title: '', section: -1, blocks: [],
@@ -53,11 +54,18 @@ export async function loadPage(
       const src = sources.get(f.source);
       text = !src
         ? Promise.reject(new Error(`Unknown source: ${f.source}`))
-        : src.get(f.path, f.version).then((t) => (t === null && f.source !== 'main' && f.version === 'live' ? src.get(f.path) : t));
+        : src.get(f.path, f.version).then(async (t) => {
+            if (t !== null || f.source === 'main' || f.version !== 'live') return t;
+            const head = await src.get(f.path);
+            if (head !== null) fromHead.add(keyOf(f));
+            return head;
+          });
       cache.set(keyOf(f), text);
     }
     return text;
   };
+  /** The file as actually served: head if the live read fell back. */
+  const served = (f: FileRef): FileRef => (fromHead.has(keyOf(f)) ? { ...f, version: undefined } : f);
 
   let paperText: string | null;
   try {
@@ -99,7 +107,7 @@ export async function loadPage(
       const source = r.source ?? 'main';
       const file: FileRef = { source, path: resolvePath('', r.path), version: versionFor(source, r.tag, pins) };
       const text = await read(file);
-      if (text !== null) return { file, text };
+      if (text !== null) return { file: served(file), text };
     }
     return null;
   };
@@ -166,7 +174,7 @@ export async function loadPage(
           }
           const text = await read(f);
           if (text === null) out.push(placeholder(`Missing: ${src}`, file));
-          else out.push(...(await expand(parseFile(text).blocks, f, depth + 1, new Set(visited).add(keyOf(f)))));
+          else out.push(...(await expand(parseFile(text).blocks, served(f), depth + 1, new Set(visited).add(keyOf(f)))));
         } else if (b.type === 'teaser' && src) {
           const link = await linkTo(src);
           out.push(link ? { ...b, file, link } : placeholder(`Missing: ${src}`, file));
