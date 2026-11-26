@@ -4,28 +4,51 @@ import { loadPage } from './load.ts';
 import { renderPage } from './render.ts';
 import { createSource } from './sources.ts';
 
-const page = await loadPage(new URL(location.href), {
-  main: createSource(import.meta.env.VITE_MAIN_SOURCE ?? 'local:/content'),
-  make: createSource,
-});
-const p = page.paper;
-const name = p?.name || 'Newspaper';
 const shell = document.querySelector<NewspaperShell>('newspaper-shell')!;
+const styleLink = document.querySelector<HTMLLinkElement>('#style')!;
 
-document.querySelector<HTMLLinkElement>('#style')!.href = `/css/${page.style}.css`;
-document.title = page.title && page.title !== name ? `${page.title} · ${name}` : name;
+try {
+  const page = await loadPage(new URL(location.href), {
+    main: createSource(import.meta.env.VITE_MAIN_SOURCE ?? 'local:/content'),
+    make: createSource,
+  });
+  const p = page.paper;
+  const name = p?.name || 'Newspaper';
 
-Object.assign(shell, {
-  variant: page.style, name, date: p?.date ?? '', volume: p?.volume ?? '', price: p?.price ?? '',
-  sections: p?.sections ?? [], current: page.section, search: location.search,
-});
-for (const [slot, text] of [['motto', p?.motto], ['ear-left', p?.earLeft], ['ear-right', p?.earRight], ['imprint', p?.imprint]] as const) {
-  const el = document.createElement(slot === 'imprint' ? 'div' : 'span');
-  el.slot = slot;
-  el.textContent = text ?? '';
-  shell.append(el);
+  styleLink.href = `/css/${page.style}.css`;
+  document.title = page.title && page.title !== name ? `${page.title} · ${name}` : name;
+
+  Object.assign(shell, {
+    variant: page.style, name, date: p?.date ?? '', volume: p?.volume ?? '', price: p?.price ?? '',
+    sections: p?.sections ?? [], current: page.section, search: location.search,
+  });
+  for (const [slot, text] of [['motto', p?.motto], ['ear-left', p?.earLeft], ['ear-right', p?.earRight], ['imprint', p?.imprint]] as const) {
+    const el = document.createElement(slot === 'imprint' ? 'div' : 'span');
+    el.slot = slot;
+    el.textContent = text ?? '';
+    shell.append(el);
+  }
+  // renderPage escapes all content and metadata
+  shell.insertAdjacentHTML('beforeend', renderPage(page));
+} catch (e) {
+  console.error(e);
+  styleLink.href = '/css/broadsheet.css';
+  document.title = 'Newspaper';
+  Object.assign(shell, { variant: 'broadsheet', name: 'Newspaper', date: '', volume: '', price: '', sections: [], current: -1, search: location.search });
+  const pageEl = document.createElement('news-page');
+  pageEl.setAttribute('name', 'Error');
+  const story = document.createElement('news-story');
+  const head = document.createElement('h2');
+  head.slot = 'headline';
+  head.textContent = 'This paper could not be loaded.';
+  const msg = document.createElement('p');
+  msg.slot = 'body';
+  msg.className = 'placeholder';
+  msg.textContent = e instanceof Error ? e.message : String(e);
+  story.append(head, msg);
+  pageEl.append(story);
+  const slots = ['ear-left', 'ear-right'].map((s) => Object.assign(document.createElement('span'), { slot: s }));
+  shell.replaceChildren(...slots, pageEl);
 }
-// renderPage escapes all content and metadata
-shell.insertAdjacentHTML('beforeend', renderPage(page));
 // defined last so the shell's first render already has the paper (no flash of its [placeholder] defaults)
 await import('./newspaper-shell.ts');

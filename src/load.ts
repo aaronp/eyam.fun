@@ -93,7 +93,10 @@ export async function loadPage(
     earLeft: str(pm['ear-left']), earRight: str(pm['ear-right']), imprint: str(pm.imprint),
     style: str(pm.style) || undefined,
     // ponytail: integer-like section names sort first (plain-object key order from parseFile)
-    sections: Object.entries(map(pm.sections)).map(([name, p]) => ({ name, path: p })),
+    // only site paths: section paths become hrefs, so `javascript:` or `//host` must never get through
+    sections: Object.entries(map(pm.sections))
+      .filter(([, p]) => p.startsWith('/') && !p.startsWith('//'))
+      .map(([name, p]) => ({ name, path: p })),
     routes: map(pm.routes),
   };
   page.paper = paper;

@@ -160,3 +160,9 @@ test('paper fetch throwing is an error', async () => {
   assert.equal(p.status, 'error');
   assert.equal(p.message, 'boom');
 });
+
+test('sections keep only site paths', async () => {
+  const paper = '---\nname: P\nsections:\n  Home: javascript:alert(1)\n  Evil: //evil.com\n  News: /news\n---\n';
+  const p = await loadPage(new URL('https://x.test/'), { main: memorySource({ 'paper.md': paper, 'index.md': 'Hi' }), make: opts.make });
+  assert.deepEqual(p.paper?.sections, [{ name: 'News', path: '/news' }]);
+});
