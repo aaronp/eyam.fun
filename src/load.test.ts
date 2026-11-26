@@ -28,6 +28,11 @@ const main = memorySource({
   'news/parts/a.md': 'Part A live',
   '@T/news/index.md': '--- include\nsrc: parts/a.md\n---\n',
   '@T/news/parts/a.md': 'Part A at T',
+  'pin/index.md': '---\ntitle: Pin live\nissue: X\n---\n--- include\nsrc: parts/a.md\n---\n',
+  'pin/parts/a.md': 'Pin part live',
+  '@X/pin/index.md': '---\ntitle: Pin at X\nissue: Y\n---\n--- include\nsrc: parts/a.md\n---\n',
+  '@X/pin/parts/a.md': 'Pin part at X',
+  'gone.md': '---\nissue: X\n---\nHi',
   'a.md': '--- include\nsrc: b.md\n---\n',
   'b.md': '--- include\nsrc: a.md\n---\n',
   'styled.md': '---\nstyle: tabloid\n---\nHi',
@@ -90,6 +95,19 @@ test('live fallback', async () => {
 test('include relative and pinned', async () => {
   assert.equal((await load('/news')).blocks[0]?.body, 'Part A live');
   assert.equal((await load('/news?issue=T')).blocks[0]?.body, 'Part A at T');
+});
+
+test('page issue pin re-reads the page at the pin', async () => {
+  const p = await load('/pin');
+  assert.equal(p.title, 'Pin at X');
+  assert.equal(p.blocks[0]?.body, 'Pin part at X');
+  assert.deepEqual(p.blocks[0]?.file, { source: 'main', path: 'pin/parts/a.md', version: 'X' });
+  assert.equal((await load('/gone')).status, 'not-found');
+});
+
+test('paper cannot replace main', async () => {
+  const m = memorySource({ 'paper.md': '---\nsources:\n  main: mem:sport\n---\n', 'index.md': '---\ntitle: Mine\n---\n' });
+  assert.equal((await loadPage(new URL('https://x.test/'), { ...opts, main: m })).title, 'Mine');
 });
 
 test('include loop', async () => {

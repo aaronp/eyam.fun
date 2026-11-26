@@ -71,6 +71,7 @@ export async function loadPage(
 
   const pm = parseFile(paperText).meta;
   for (const [name, raw] of Object.entries(map(pm.sources))) {
+    if (name === 'main') continue;
     const spec = parseSourceSpec(raw);
     try {
       sources.set(name, opts.make(spec.spec));
@@ -113,8 +114,22 @@ export async function loadPage(
     return { ...page, status: 'not-found', title: paper.name, style: [search.get('style'), paper.style].find(isStyle) ?? 'broadsheet' };
   }
 
-  const { meta, blocks } = parseFile(found.text);
-  const pins: PinContext = { issue, pagePin: str(meta.issue) || undefined, recorded };
+  let { meta, blocks } = parseFile(found.text);
+  const pagePin = str(meta.issue) || undefined;
+  // a main page's `issue:` pins the page itself: re-read once at the pin and use that copy
+  if (pagePin && found.file.source === 'main' && pagePin !== found.file.version) {
+    const file = { ...found.file, version: pagePin };
+    let text: string | null;
+    try {
+      text = await read(file);
+    } catch (e) {
+      return { ...page, status: 'error', message: messageOf(e), title: paper.name };
+    }
+    if (text === null) return { ...page, status: 'not-found', title: paper.name, style: [search.get('style'), paper.style].find(isStyle) ?? 'broadsheet' };
+    found = { file, text };
+    ({ meta, blocks } = parseFile(text));
+  }
+  const pins: PinContext = { issue, pagePin, recorded };
 
   const refFile = (from: FileRef, ref: string): FileRef => {
     const r = parseRef(ref);
