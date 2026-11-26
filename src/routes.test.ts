@@ -21,6 +21,7 @@ describe('normalizePath', () => {
     assert.equal(normalizePath('/%2e%2e/paper'), null)
     assert.equal(normalizePath('/a/./b'), null)
     assert.equal(normalizePath('/%E0%A4%A'), null)
+    for (const bad of ['/%2e%2e%2fpaper', '/a%2Fb', '/%2F', '/a%5Cb', '/a%00b']) assert.equal(normalizePath(bad), null, bad)
   })
 })
 

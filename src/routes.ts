@@ -14,7 +14,7 @@ export function normalizePath(urlPath: string): string | null {
     } catch {
       return null
     }
-    if (s === '.' || s === '..') return null
+    if (s === '.' || s === '..' || /[/\\\x00-\x1f]/.test(s)) return null
     segs.push(s)
   }
   return '/' + segs.join('/')
