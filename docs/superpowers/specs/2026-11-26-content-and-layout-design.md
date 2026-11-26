@@ -1,6 +1,6 @@
 # Content sources, issues and layout: design
 
-Date: 2026-11-26. Status: draft for approval (builder check done).
+Date: 2026-11-26. Status: approved 2026-11-26.
 
 ## Intent
 
@@ -27,6 +27,9 @@ This project only **reads**.
 
 ## Non-goals (for now)
 
+- The in-place editor (edit toggle, panel editing, photo paste, layout picker, creating continuation pages):
+  the next project. This one only makes sure the data model and rendering support it (presets, `continued:`,
+  render-from-text).
 - Writing, the publish job, tagging, auth, the editor itself (the publish job's contract is described in §1).
 - Server rendering, SEO and link-preview tags (a later Cloudflare Worker can reuse the renderers).
 - An archive page that lists every issue (needs tag listing; add when wanted, e.g. a hand-kept list in `paper.md`).
@@ -191,6 +194,7 @@ Built-in block types:
 | --- | --- |
 | `story` | kicker, headline, summary (deck), byline, image, Markdown body |
 | `teaser` | reads the first story of `src` and shows its headline + summary + "More on page N" link (N from `sections`, else the page title) |
+| `story` with `continued:` | `continued: /carnival/parade` shows the story's summary/opening in this panel and a "Continued on page N →" link to the full page (N as for teasers) |
 | `include` | inlines the blocks of another file (any source); a missing include shows a small visible placeholder, never breaks the page |
 | anything else | looked up in the renderer registry (below); unknown type → visible placeholder |
 
@@ -211,6 +215,13 @@ A registry `type → renderer`. A renderer gets the parsed block and a context (
 access, current style, link helper) and returns what the shell places in a story slot. Built-ins: `story`,
 `teaser`, `include`; v1 custom example: `crossword` (fetch JSON, draw a static grid).
 
+**Render from text, not from fetches.** Parsing and rendering take file text; fetching is a separate step. A
+future editor overlays unsaved edits (an in-memory source consulted before the real one) and previews them through
+the same renderers.
+
+Custom pages such as `/carnival` need nothing special: a `sections` (or `routes`) entry plus `carnival/index.md`
+with its own `layout:` and blocks.
+
 A whole page can use a custom renderer with `renderer: <name>` in its top block, bypassing the block layout.
 
 ### 7. Layout
@@ -220,6 +231,12 @@ Layout is a pure function `(blocks, style) → placements` (`size`, `span`, `row
 are features, the rest are columns; very short stories become briefs. The exact thresholds and the
 column count per style are set per style (six for most, eight for gazette). Hints in a block (`size:`,
 `span:`, `rows:`) override the rule. Narrow-screen fallback stays as today (CSS).
+
+**Layout presets.** A page's top block may name a preset, `layout: big-picture` / `three-columns` / …, the
+"popular layouts" a future editor picks from. A preset is data: a list of placements for the first N blocks
+(e.g. big-picture = block 1 full width with image, rows 2; blocks 2–4 span 2). Blocks beyond N, and pages with
+fewer blocks than N, fall back to the default rule, so a preset never leaves holes. Block hints still win.
+v1 ships a handful (at least `big-picture`, `three-columns`, `lead-and-briefs`); the set is the builder's call.
 
 ### 8. Styles
 
