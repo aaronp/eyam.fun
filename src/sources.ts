@@ -9,6 +9,8 @@ async function fetchText(url: string): Promise<string | null> {
   const res = await fetch(url);
   if (res.status === 404) return null;
   if (!res.ok) throw new Error(`fetch ${url} failed: ${res.status}`);
+  // SPA hosts answer missing files with index.html and status 200
+  if (res.headers.get('content-type')?.startsWith('text/html') && !url.endsWith('.html')) return null;
   return res.text();
 }
 
@@ -33,7 +35,10 @@ export function memorySource(files: Readonly<Record<string, string>>): ContentSo
   const key = (path: string, tag?: string) => (tag && tag !== 'live' ? `@${tag}/${path}` : path);
   return {
     url: (path, tag) => `mem:/${key(path, tag)}`,
-    get: async (path, tag) => files[key(path, tag)] ?? null,
+    get: async (path, tag) => {
+      const k = key(path, tag);
+      return Object.hasOwn(files, k) ? files[k]! : null;
+    },
   };
 }
 

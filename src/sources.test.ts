@@ -2,9 +2,9 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { localSource, githubSource, memorySource, parseSourceSpec, createSource } from './sources.ts';
 
-function stub(status: number, body = '') {
+function stub(status: number, body = '', headers?: HeadersInit) {
   const orig = globalThis.fetch;
-  globalThis.fetch = (async () => new Response(body, { status })) as typeof fetch;
+  globalThis.fetch = (async () => new Response(body, { status, headers })) as typeof fetch;
   return () => { globalThis.fetch = orig; };
 }
 
@@ -27,6 +27,8 @@ test('404 is null, 500 throws', async () => {
   try { assert.equal(await localSource('/c').get('a.md'), null); } finally { restore(); }
   restore = stub(500);
   try { await assert.rejects(localSource('/c').get('a.md'), /500/); } finally { restore(); }
+  restore = stub(200, '<html>', { 'content-type': 'text/html' });
+  try { assert.equal(await localSource('/c').get('a.md'), null); } finally { restore(); }
   restore = stub(200, 'hi');
   try { assert.equal(await githubSource('o', 'r').get('a.md'), 'hi'); } finally { restore(); }
 });
@@ -37,6 +39,7 @@ test('memory', async () => {
   assert.equal(await m.get('a.md', 'live'), 'x');
   assert.equal(await m.get('a.md', 'T'), 'y');
   assert.equal(await m.get('b.md'), null);
+  assert.equal(await m.get('constructor'), null);
   assert.equal(m.url('a.md', 'T'), 'mem:/@T/a.md');
 });
 
