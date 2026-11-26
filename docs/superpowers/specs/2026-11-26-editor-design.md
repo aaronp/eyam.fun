@@ -192,8 +192,8 @@ files and `images/` only.
   `@2026-04-02/` becomes a real git tag `2026-04-02`, and `live` is created as a branch.
 - The site sets `VITE_MAIN_SOURCE=github:<owner>/eyam-content`, and the function sets `CONTENT_REPO` to the same repo.
 - **Local dev works offline** *(my call)*. Under `wrangler pages dev` with `CONTENT_DIR=public/content`, the function
-  reads and writes a local folder instead of GitHub, with the same API. "Publish" copies files into an `@live/` folder,
-  and `baseSha` is a hash of the file text. The sample stays in `public/content/` for this purpose.
+  reads and writes a local folder instead of GitHub, with the same API. `baseSha` is a hash of the file text. The local reader already treats `live` as the
+  plain folder, so saves show up immediately and "Publish" is a no-op locally that only reports what it would carry. The sample stays in `public/content/` for this purpose.
 
 ### 7. Publishing (v1 minimum; batches deferred)
 
