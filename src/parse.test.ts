@@ -96,3 +96,22 @@ test('a non key-value line ends meta and starts the body', () => {
 test('CRLF and trailing spaces', () => {
   assert.deepEqual(parseFile(page.replaceAll('\n', '  \r\n')), parseFile(page));
 });
+
+test('kv lines before a prose line are body, not meta', () => {
+  assert.deepEqual(parseFile('--- story\nheadline: x\nJust text\n---\nbody').blocks, [
+    { type: 'story', meta: {}, body: 'headline: x\nJust text\n---\nbody' },
+  ]);
+});
+
+test('block meta skips blank lines and comments', () => {
+  assert.deepEqual(parseFile('--- story\n# note\n\nheadline: x\n---\nbody').blocks, [
+    { type: 'story', meta: { headline: 'x' }, body: 'body' },
+  ]);
+});
+
+test('prototype keys are ignored', () => {
+  const { meta, blocks } = parseFile('---\n__proto__:\n  x: y\nconstructor:\n  a: b\n---\n--- story\n__proto__: z\n---\n');
+  assert.equal(({} as Record<string, unknown>).x, undefined);
+  assert.deepEqual(meta, {});
+  assert.deepEqual(blocks[0]!.meta, {});
+});

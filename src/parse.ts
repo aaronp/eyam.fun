@@ -4,6 +4,7 @@ export interface ParsedFile { meta: Meta; blocks: Block[] }
 
 const BLOCK = /^---\s+(\S+)\s*$/;
 const KV = /^([\w-]+):(?: (.*))?$/;
+const BAD = new Set(['__proto__', 'constructor', 'prototype']);
 const NESTED = /^\s+(.+?):(?: (.*))?$/;
 
 export function parseFile(text: string): ParsedFile {
@@ -19,10 +20,13 @@ export function parseFile(text: string): ParsedFile {
       if (!l || l.startsWith('#')) continue;
       const n = /^\s/.test(l) ? NESTED.exec(l) : null;
       const kv = n ? null : KV.exec(l);
-      if (n && key) {
+      if (n && key && !BAD.has(n[1]!)) {
         if (typeof meta[key] === 'string') meta[key] = {};
         (meta[key] as Record<string, string>)[n[1]!] = n[2] ?? '';
-      } else if (kv) meta[(key = kv[1]!)] = kv[2] ?? '';
+      } else if (kv) {
+        key = BAD.has(kv[1]!) ? '' : kv[1]!;
+        if (key) meta[key] = kv[2] ?? '';
+      }
     }
     i++;
   }
@@ -33,9 +37,16 @@ export function parseFile(text: string): ParsedFile {
 
   while (i < lines.length) {
     const type = BLOCK.exec(lines[i++]!)![1]!;
-    const m: Record<string, string> = {};
+    let m: Record<string, string> = {};
     let kv: RegExpExecArray | null;
-    while (i < lines.length && lines[i] !== '---' && (kv = KV.exec(lines[i]!))) { m[kv[1]!] = kv[2] ?? ''; i++; }
+    const start = i;
+    while (i < lines.length && lines[i] !== '---') {
+      const l = lines[i]!;
+      if (!l || l.startsWith('#')) { i++; continue; }
+      if (!(kv = KV.exec(l))) { m = {}; i = start; break; } // prose line: no meta, it starts the body
+      if (!BAD.has(kv[1]!)) m[kv[1]!] = kv[2] ?? '';
+      i++;
+    }
     if (lines[i] === '---') i++;
     const body: string[] = [];
     while (i < lines.length && !BLOCK.test(lines[i]!)) body.push(lines[i++]!);
