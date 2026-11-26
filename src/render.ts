@@ -1,0 +1,77 @@
+import type { LoadedPage, ResolvedBlock } from './load.ts';
+import { placements, type Placement } from './layout.ts';
+import { esc, renderMarkdown, safeUrl } from './markdown.ts';
+import { withParams } from './routes.ts';
+
+export interface RenderCtx { page: LoadedPage; placement: Placement; href: (path: string) => string }
+export type BlockRenderer = (b: ResolvedBlock, ctx: RenderCtx) => string;
+
+const ph = (text: string) => `<p slot="body" class="placeholder">${esc(text)}</p>`;
+const local = (p: string) => p.startsWith('/') || !/^[a-z][a-z0-9+.-]*:/i.test(p);
+const url = (u: string) => esc(safeUrl(u));
+
+function story(b: ResolvedBlock, ctx: RenderCtx): string {
+  const { kicker, headline, summary, byline, image, alt, caption } = b.meta;
+  const h = ctx.placement.size === 'lead' ? 'h2' : 'h3';
+  const src = image && safeUrl(local(image) ? ctx.page.asset(b.file, image) : image);
+  const md = b.link ? (b.body.trim().split(/\n\s*\n/)[0] ?? '') : b.body;
+  const html = renderMarkdown(md, (p) => ctx.page.asset(b.file, p), ctx.href);
+  return [
+    kicker && `<span slot="kicker">${esc(kicker)}</span>`,
+    headline && `<${h} slot="headline">${esc(headline)}</${h}>`,
+    summary && `<p slot="deck">${esc(summary)}</p>`,
+    byline && `<span slot="byline">${esc(byline)}</span>`,
+    src && `<figure slot="media"><img src="${esc(src)}" alt="${esc(alt ?? '')}">${caption ? `<figcaption>${esc(caption)}</figcaption>` : ''}</figure>`,
+    `<div slot="body">${html}${b.link ? `<a class="continued" href="${url(ctx.href(b.link.href))}">Continued on ${esc(b.link.label)} →</a>` : ''}</div>`,
+  ].filter(Boolean).join('');
+}
+
+function teaser(b: ResolvedBlock, ctx: RenderCtx): string {
+  const l = b.link;
+  if (!l) return ph('Teaser without a link');
+  const href = url(ctx.href(l.href));
+  return `<h3 slot="headline"><a href="${href}">${esc(l.headline)}</a></h3>`
+    + (l.summary ? `<p slot="deck">${esc(l.summary)}</p>` : '')
+    + `<a class="more" href="${href}">More on ${esc(l.label)} →</a>`;
+}
+
+function crossword(b: ResolvedBlock): string {
+  try {
+    const d = JSON.parse(b.data ?? b.body) as { title?: unknown; grid?: unknown };
+    if (typeof d.title !== 'string' || !Array.isArray(d.grid) || !d.grid.every((r) => typeof r === 'string')) throw new Error('shape');
+    const rows = (d.grid as string[]).map((r) =>
+      `<tr>${[...r].map((c) => (c === '#' ? '<td class="black"></td>' : `<td>${esc(c)}</td>`)).join('')}</tr>`).join('');
+    return `<table slot="widget" class="crossword"><caption>${esc(d.title)}</caption>${rows}</table>`;
+  } catch {
+    return ph('Crossword unavailable');
+  }
+}
+
+export const blockRenderers: Record<string, BlockRenderer> = {
+  story,
+  teaser,
+  placeholder: (b) => ph(b.meta.message ?? 'Placeholder'),
+  crossword,
+};
+export const pageRenderers: Record<string, (page: LoadedPage) => string> = {};
+
+export function renderPage(page: LoadedPage): string {
+  const wrap = (inner: string) => `<news-page name="${esc(page.title)}"><news-story>${inner}</news-story></news-page>`;
+  if (page.status !== 'ok') {
+    const head = page.status === 'not-found' ? 'Page not found' : page.status === 'no-issue' ? 'Issue not found' : 'Something went wrong';
+    return wrap(`<h2 slot="headline">${esc(head)}</h2>${page.message ? ph(page.message) : ''}<a href="${url(withParams('/', page.search))}">Back to the front page</a>`);
+  }
+  if (page.renderer) {
+    const r = Object.hasOwn(pageRenderers, page.renderer) ? pageRenderers[page.renderer] : undefined;
+    return r ? r(page) : wrap(ph(`Unknown renderer: ${page.renderer}`));
+  }
+  const ps = placements(page.blocks, page.style, page.layout);
+  const href = (p: string) => withParams(p, page.search);
+  const stories = page.blocks.map((b, i) => {
+    const placement = ps[i]!;
+    const r = Object.hasOwn(blockRenderers, b.type) ? blockRenderers[b.type]! : undefined;
+    const inner = r ? r(b, { page, placement, href }) : ph(`Unknown block: ${b.type}`);
+    return `<news-story size="${placement.size}" span="${placement.span}" rows="${placement.rows}" data-type="${esc(b.type)}">${inner}</news-story>`;
+  });
+  return `<news-page name="${esc(page.title)}">${stories.join('')}</news-page>`;
+}
