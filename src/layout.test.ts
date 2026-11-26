@@ -40,3 +40,29 @@ test('hints win and are clamped', () => {
   assert.deepEqual(p[0], { size: 'brief', span: 6, rows: 2 });
   assert.equal(p[1]?.rows, 1);
 });
+
+const at3 = (b: Block) => placements([story(100), story(100), story(100), b], 'broadsheet')[3]?.size;
+
+test('brief rule at index 3', () => {
+  assert.equal(at3(story(59)), 'brief');
+  assert.equal(at3(story(60)), 'column');
+  assert.equal(at3(story(10, { image: 'a.jpg' })), 'column');
+  assert.equal(at3({ type: 'crossword', meta: {}, body: words(10) }), 'column');
+  assert.equal(placements([story(100), story(10)], 'broadsheet')[1]?.size, 'feature');
+});
+
+test('lead-and-briefs exact entries', () => {
+  assert.deepEqual(placements(five, 'broadsheet', 'lead-and-briefs'), [
+    { size: 'lead', span: 4, rows: 3 },
+    { size: 'brief', span: 2, rows: 3 },
+    { size: 'brief', span: 2, rows: 3 },
+    { size: 'brief', span: 2, rows: 3 },
+    { size: 'brief', span: 2, rows: 1 },
+  ]);
+});
+
+test('unknown and inherited preset names use the default rule', () => {
+  const d = placements(five, 'broadsheet');
+  assert.deepEqual(placements(five, 'broadsheet', 'nope'), d);
+  assert.deepEqual(placements(five, 'broadsheet', 'constructor'), d);
+});
