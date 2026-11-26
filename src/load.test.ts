@@ -1,0 +1,136 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { loadPage } from './load.ts';
+import { memorySource, type ContentSource } from './sources.ts';
+
+const PAPER = `---
+name: Live Courier
+style: gazette
+sources:
+  sport: mem:sport@abc
+  weather: mem:weather
+sections:
+  Front page: /
+  News: /news
+  Sport: /sport
+routes:
+  /sport: sport:index.md
+---
+`;
+
+const main = memorySource({
+  'paper.md': PAPER,
+  'index.md': '---\ntitle: Front\n---\n--- teaser\nsrc: /news/plague-walk\n---\n',
+  '@T/paper.md': PAPER.replace('Live Courier', 'Old Courier'),
+  '@T/index.md': '---\ntitle: Old front\n---\nOld news',
+  'news/plague-walk.md': '--- story\nheadline: H\nsummary: S\n---\nBody',
+  'news/index.md': '---\ntitle: News\n---\n--- include\nsrc: parts/a.md\n---\n',
+  'news/parts/a.md': 'Part A live',
+  '@T/news/index.md': '--- include\nsrc: parts/a.md\n---\n',
+  '@T/news/parts/a.md': 'Part A at T',
+  'a.md': '--- include\nsrc: b.md\n---\n',
+  'b.md': '--- include\nsrc: a.md\n---\n',
+  'styled.md': '---\nstyle: tabloid\n---\nHi',
+  'weather.md': '--- include\nsrc: weather:today.md\n---\n',
+  'games.md': '--- crossword\nsrc: games/c.json\n---\n',
+  'games/c.json': '{"size":5}',
+});
+
+const weather: ContentSource = {
+  get: async (p, tag) => (tag === undefined && p === 'today.md' ? 'Sunny' : null),
+  url: (p) => `w:/${p}`,
+};
+const sources: Record<string, ContentSource> = {
+  'mem:sport': memorySource({ '@abc/index.md': '---\ntitle: Sport at abc\n---\n' }),
+  'mem:weather': weather,
+};
+const opts = { main, make: (spec: string) => sources[spec]! };
+const load = (u: string) => loadPage(new URL(u, 'https://x.test'), opts);
+
+test('front page at live', async () => {
+  const p = await load('/');
+  assert.equal(p.status, 'ok');
+  assert.equal(p.title, 'Front');
+  assert.equal(p.section, 0);
+  assert.equal(p.paper?.name, 'Live Courier');
+  assert.deepEqual(p.paper?.sections.map((s) => s.name), ['Front page', 'News', 'Sport']);
+});
+
+test('issue reads tagged folder', async () => {
+  const p = await load('/?issue=T');
+  assert.equal(p.paper?.name, 'Old Courier');
+  assert.equal(p.title, 'Old front');
+  assert.equal(p.blocks[0]?.body, 'Old news');
+  assert.deepEqual(p.blocks[0]?.file, { source: 'main', path: 'index.md', version: 'T' });
+});
+
+test('no issue', async () => {
+  const p = await load('/?issue=nope');
+  assert.equal(p.status, 'no-issue');
+  assert.equal(p.message, 'No issue nope');
+});
+
+test('blank issue is live', async () => {
+  assert.equal((await load('/?issue=')).paper?.name, 'Live Courier');
+});
+
+test('routes and other sources', async () => {
+  const p = await load('/sport?issue=T');
+  assert.equal(p.status, 'ok');
+  assert.equal(p.title, 'Sport at abc');
+  assert.equal(p.section, 2);
+});
+
+test('live fallback', async () => {
+  const p = await load('/weather');
+  assert.equal(p.blocks[0]?.body, 'Sunny');
+  assert.deepEqual(p.blocks[0]?.file, { source: 'weather', path: 'today.md', version: 'live' });
+});
+
+test('include relative and pinned', async () => {
+  assert.equal((await load('/news')).blocks[0]?.body, 'Part A live');
+  assert.equal((await load('/news?issue=T')).blocks[0]?.body, 'Part A at T');
+});
+
+test('include loop', async () => {
+  const p = await load('/a');
+  assert.equal(p.status, 'ok');
+  assert.equal(p.blocks.length, 1);
+  assert.equal(p.blocks[0]?.type, 'placeholder');
+  assert.match(p.blocks[0]!.meta.message!, /loop/);
+});
+
+test('teaser', async () => {
+  const p = await load('/');
+  assert.deepEqual(p.blocks[0]?.link, { headline: 'H', summary: 'S', href: '/news/plague-walk', label: 'page 2' });
+});
+
+test('missing teaser and page', async () => {
+  const m = memorySource({ 'paper.md': PAPER, 'index.md': '--- teaser\nsrc: nowhere\n---\n' });
+  const p = await loadPage(new URL('https://x.test/'), { ...opts, main: m });
+  assert.equal(p.blocks[0]?.type, 'placeholder');
+  assert.equal(p.blocks[0]?.meta.message, 'Missing: nowhere');
+  const nf = await load('/nope');
+  assert.equal(nf.status, 'not-found');
+  assert.equal(nf.paper?.name, 'Live Courier');
+});
+
+test('style order', async () => {
+  assert.equal((await load('/styled?style=plain')).style, 'plain');
+  assert.equal((await load('/styled?style=bogus')).style, 'tabloid');
+  assert.equal((await load('/')).style, 'gazette');
+});
+
+test('custom block data', async () => {
+  const p = await load('/games');
+  assert.equal(p.blocks[0]?.type, 'crossword');
+  assert.equal(p.blocks[0]?.data, '{"size":5}');
+  assert.equal(p.asset(p.blocks[0]!.file, 'img/a.png'), 'mem:/img/a.png');
+});
+
+test('paper fetch throwing is an error', async () => {
+  const bad: ContentSource = { get: async () => { throw new Error('boom'); }, url: () => '' };
+  const p = await loadPage(new URL('https://x.test/'), { ...opts, main: bad });
+  assert.equal(p.status, 'error');
+  assert.equal(p.message, 'boom');
+});
