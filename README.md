@@ -1,19 +1,12 @@
 # Newspaper starter
 
-Four newspaper editions on one small web component, `<newspaper-shell>`. Each edition is an HTML page plus a stylesheet, so you can copy the one you like and fill in the [brackets].
-
-| Edition | Page | Look |
-| --- | --- | --- |
-| Broadsheet | `public/broadsheet.html` + `css/broadsheet.css` | Blackletter masthead with ears, six ruled columns, justified text, drop caps, halftone photos. |
-| Tabloid | `public/tabloid.html` + `css/tabloid.css` | Red flag with puffs, photo splash under a giant condensed headline, bold intros, back-page sport. |
-| Gazette | `public/gazette.html` + `css/gazette.css` | Old-style small capitals, eight dense ruled columns, notices, almanac and price tables, boxed adverts. |
-| Digital | `public/digital.html` + `css/digital.css` | A modern news site: sticky header, section fronts, an article page; follows the reader's dark mode. |
+A newspaper site rendered from Markdown content by one small web component, `<newspaper-shell>`. The same content reads in five styles: `broadsheet`, `tabloid`, `gazette`, `digital` and `plain` (distraction-free, one column).
 
 ## Run it
 
 ```sh
 make dev             # bun install + Vite dev server with live reload at http://localhost:8000
-bun run build        # builds public/ into dist/
+bun run build        # builds index.html + src/ into dist/, copies public/ as-is
 bun run preview      # serves dist/
 ```
 
@@ -21,37 +14,91 @@ bun run preview      # serves dist/
 
 `bun test src/` runs the unit tests, `bun run typecheck` runs `tsc --strict`.
 
-## How a page is built
+## Content
 
-```html
-<newspaper-shell variant="broadsheet" name="The [Town] Courier" date="[Weekday, Month Day, Year]" volume="Vol. [I]" price="[Price]">
-  <span slot="motto">…</span> <span slot="ear-left">…</span> <span slot="ear-right">…</span>
-  <news-page name="Front page">
-    <news-story size="lead" span="4" rows="2">
-      <span slot="kicker">…</span> <h2 slot="headline">…</h2> <p slot="deck">…</p> <span slot="byline">…</span>
-      <figure slot="media">…</figure> <div slot="body"><p>…</p></div>
-    </news-story>
-  </news-page>
-  <div slot="imprint">…</div>
-</newspaper-shell>
+Content lives in `public/content/` (served as `/content/`). `paper.md` sets up the paper:
+
+```markdown
+---
+name: The [Town] Courier
+motto: [Motto or tagline]
+date: [Weekday, Month Day, Year]
+volume: Vol. [I] · No. [1]
+price: [Price]
+style: broadsheet
+ear-left: [12°] [Fair and mild]
+ear-right: [Late edition]
+imprint: Published by [Publisher], [Town].
+sources:
+  sport: github:eyam-fc/results@a1b2c3d
+sections:
+  Front page: /
+  News: /news
+routes:
+  /sport: sport:index.md
+---
 ```
 
-- **variant** picks the masthead layout: `broadsheet`, `tabloid`, `gazette` or `digital`. Colours and fonts come from the edition's stylesheet (`--paper`, `--ink`, `--accent`, `--rule`, `--masthead-font`, `--display-font`, `--body-font`, `--ui-font`), so you can mix a masthead with another edition's typography.
-- **Pages** are `<news-page name="…">`. One shows at a time; the masthead lists them, and the foot links to the previous and next page. Address a page as `#page-2`, or give it an `id` and link `#world`. Add `nav-hidden` for pages that are linked but not listed (the digital edition's article page).
-- **Stories** are `<news-story size="lead|feature|column|brief" span="1–6" rows="1–3">` (span up to 8 in the gazette). They are plain HTML: children with `slot="kicker|headline|deck|byline|media|body|widget"` are styled by the stylesheet, so any markup, table or widget can go in.
-- **Images** are placeholders (`<span class="img halftone">` etc.); swap in `<img>` and keep the aspect ratio.
-- Narrow screens fall back to two columns, then one.
+`sections` is the navigation in order (a section's position is its page number). `sources` adds content sources (`local:/dir` or `github:owner/repo[/subdir]`, optionally `@version`) beside the built-in `main`. `routes` maps a URL path to a content reference.
 
-Each page turn fires a `news-page-change` event on the shell with `{ index, name }`.
+A page is an optional top block (`title`, `style`, `layout`, `issue`, `renderer`) followed by blocks:
+
+```markdown
+--- story
+kicker: Village life
+headline: Plague Sunday walk draws record crowd
+summary: Over 400 followed the route
+byline: By J. Smith
+image: images/walk.svg
+---
+Markdown body…
+
+--- teaser
+src: /news/plague-walk
+---
+
+--- include
+src: weather:today.md
+---
+
+--- crossword
+src: games/daily/crossword.json
+---
+```
+
+- **Blocks**: `story` (add `continued: /path` to show the opening and link on), `teaser` (headline and summary of another page, with a "More on page N" link), `include` (inline another file's blocks), `crossword`. Unknown or missing blocks show a small placeholder instead of breaking the page.
+- **Layout**: order is importance (lead, two features, then columns; short stories become briefs). Override per block with `size:`, `span:`, `rows:`, or per page with `layout: big-picture | three-columns | lead-and-briefs`.
+- **References**: paths are relative to the file's folder, `/…` is the source root, `source:path` names another source, and `@tag` pins a version (`@latest` = newest).
+- **Issues**: `public/content/@<tag>/` holds a past issue (its own `paper.md` and pages). A page's `issue:` pins it to one.
+- Raw HTML in Markdown is escaped, and unsafe link schemes become `#`.
+
+## URLs
+
+```
+/                                     front page, latest issue, the paper's style
+/news/plague-walk                     <path>.md, else <path>/index.md (or a routes entry)
+/news/plague-walk?issue=2026-04-02    as published in that issue
+/news?style=plain                     another style
+```
+
+Style order: `?style=` → the page's `style:` → `paper.md` → `broadsheet`. Links keep `issue` and `style`; the foot of every page has "Read as:" links for each style.
+
+`VITE_MAIN_SOURCE` (build-time env) sets the main source, default `local:/content`, e.g. `VITE_MAIN_SOURCE=github:me/my-paper-content bun run build`.
+
+## Hosting
+
+Every path serves `index.html`, which loads the page in the browser. Cloudflare Pages does this by default (no `404.html` needed): build command `bun run build`, output `dist`. The GitHub Pages workflow copies `index.html` to `404.html` for the same effect; as asset paths start at `/`, GitHub Pages needs a custom domain or a `<user>.github.io` repo.
 
 ## Files
 
 ```
-public/index.html          chooser linking the four editions
-public/<edition>.html      the edition pages
+index.html                 the one page
+src/app.ts                 entry: loads the page from content and fills the shell
+src/newspaper-shell.ts     the shell: mastheads, navigation, page turning, style links
+src/load.ts                URL → paper + page + resolved blocks (sources, refs, issues)
+src/render.ts              blocks → <news-page>/<news-story> HTML
+src/layout.ts              placement rules and presets
 public/css/base.css        the shared page grid and story structure
-public/css/<edition>.css   tokens and typography per edition
-public/main.ts             entry script every page loads
-src/newspaper-shell.ts     the shell: mastheads, navigation, page turning
-src/pages.ts               pure navigation helpers (tested)
+public/css/<style>.css     tokens and typography per style
+public/content/            sample paper
 ```

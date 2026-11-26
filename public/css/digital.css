@@ -1,3 +1,4 @@
+@import url("https://fonts.googleapis.com/css2?family=Newsreader:ital,opsz,wght@0,6..72,400;0,6..72,600;0,6..72,700;1,6..72,500&family=Public+Sans:wght@400;500;600;700&display=swap");
 /* Digital edition: a modern news site with a newspaper's hierarchy. Sticky header, section fronts, article pages. */
 newspaper-shell {
   --paper: #FFFFFF; --ink: #121212; --accent: #A3141B; --rule: #E2E2E2; --muted: #5F6368;

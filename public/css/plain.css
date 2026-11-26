@@ -1,0 +1,23 @@
+/* Plain: distraction-free reading. One column, system serif, no rules or drop caps. */
+newspaper-shell {
+  --cols: 1;
+  --paper: #FFFFFF; --ink: #1A1A1A; --accent: #1A1A1A; --rule: transparent; --muted: #666666;
+  --masthead-font: Georgia, 'Times New Roman', serif;
+  --display-font: Georgia, 'Times New Roman', serif;
+  --body-font: Georgia, 'Times New Roman', serif;
+  --ui-font: system-ui, sans-serif;
+  --row-gap: 32px;
+  max-width: 40rem; margin: 0 auto;
+}
+@media (prefers-color-scheme: dark) {
+  newspaper-shell { --paper: #161616; --ink: #E6E6E6; --accent: #E6E6E6; --muted: #9A9A9A; }
+}
+news-story, news-story[span] { grid-column: 1 / -1; grid-row: auto; }
+news-story { font: 18px/1.6 var(--body-font); }
+news-story > [slot='kicker'] { font: 600 12px var(--ui-font); text-transform: uppercase; letter-spacing: .08em; color: var(--muted); }
+news-story > [slot='headline'] { font: 700 26px/1.2 var(--display-font); }
+news-story[size='lead'] > [slot='headline'] { font-size: 32px; }
+news-story > [slot='deck'] { font-style: italic; color: var(--muted); }
+news-story > [slot='byline'], news-story figcaption { font: 13px var(--ui-font); color: var(--muted); }
+news-story table { border-collapse: collapse; }
+news-story td, news-story th { padding: 2px 8px 2px 0; text-align: left; }

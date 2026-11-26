@@ -1,3 +1,4 @@
+@import url("https://fonts.googleapis.com/css2?family=UnifrakturMaguntia&family=Old+Standard+TT:ital,wght@0,400;0,700;1,400&family=Libre+Caslon+Text:ital,wght@0,400;0,700;1,400&display=swap");
 /* Broadsheet: blackletter masthead, ruled six-column grid, justified columns with drop caps. */
 newspaper-shell {
   --paper: #F3EEE2; --ink: #1B1A17; --accent: #1B1A17; --rule: #1B1A17; --muted: #5B5548; --desk: #E6E0D2;

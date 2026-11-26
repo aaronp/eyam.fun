@@ -1,3 +1,4 @@
+@import url("https://fonts.googleapis.com/css2?family=Anton&family=Archivo:wght@400;700;800&family=Archivo+Narrow:wght@600;700&display=swap");
 /* Tabloid: red flag, giant condensed headlines, image-led splash, punchy sans body. */
 newspaper-shell {
   --paper: #FFFFFF; --ink: #111111; --accent: #D8121B; --highlight: #FFE11A; --rule: #111111; --muted: #555555; --desk: #EDEDED;

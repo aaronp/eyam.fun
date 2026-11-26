@@ -1,3 +1,4 @@
+@import url("https://fonts.googleapis.com/css2?family=IM+Fell+English:ital@0;1&family=IM+Fell+English+SC&display=swap");
 /* Gazette / almanac: small dense type, eight ruled columns, notices, tables and boxed advertisements. */
 newspaper-shell {
   --cols: 8;
