@@ -44,7 +44,13 @@ export async function loadPage(
   const path = normalizePath(url.pathname);
   const page: LoadedPage = {
     status: 'ok', path: path ?? url.pathname, search, style: 'broadsheet', title: '', section: -1, blocks: [],
-    asset: (f, p) => sources.get(f.source)!.url(resolvePath(f.path, p), f.version),
+    asset: (f, p) => {
+      try {
+        return sources.get(f.source)!.url(resolvePath(f.path, p), f.version);
+      } catch {
+        return '#';
+      }
+    },
   };
   if (path === null) return { ...page, status: 'not-found' };
 
@@ -96,8 +102,8 @@ export async function loadPage(
     // only site paths: section paths become hrefs, so `javascript:` or `//host` must never get through
     sections: Object.entries(map(pm.sections))
       .filter(([, p]) => p.startsWith('/') && !p.startsWith('//'))
-      .map(([name, p]) => ({ name, path: p })),
-    routes: map(pm.routes),
+      .flatMap(([name, p]) => { const n = normalizePath(p); return n === null ? [] : [{ name, path: n }]; }),
+    routes: Object.fromEntries(Object.entries(map(pm.routes)).flatMap(([k, v]) => { const n = normalizePath(k); return n === null ? [] : [[n, v]]; })),
   };
   page.paper = paper;
   page.section = sectionIndex(path, paper.sections);
@@ -128,8 +134,9 @@ export async function loadPage(
   let { meta, blocks } = parseFile(found.text);
   const pagePin = str(meta.issue) || undefined;
   // a main page's `issue:` pins the page itself: re-read once at the pin and use that copy
-  if (pagePin && found.file.source === 'main' && pagePin !== found.file.version) {
-    const file = { ...found.file, version: pagePin };
+  const pinVersion = pagePin === 'latest' ? undefined : pagePin; // @latest = head
+  if (pagePin && found.file.source === 'main' && pinVersion !== found.file.version) {
+    const file = { ...found.file, version: pinVersion };
     let text: string | null;
     try {
       text = await read(file);

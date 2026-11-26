@@ -115,3 +115,7 @@ test('prototype keys are ignored', () => {
   assert.deepEqual(meta, {});
   assert.deepEqual(blocks[0]!.meta, {});
 });
+
+test('leading BOM is ignored', () => {
+  assert.equal(parseFile('\uFEFF---\nname: X\n---\n').meta.name, 'X');
+});

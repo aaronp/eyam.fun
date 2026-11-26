@@ -8,7 +8,7 @@ const BAD = new Set(['__proto__', 'constructor', 'prototype']);
 const NESTED = /^\s+(.+?):(?: (.*))?$/;
 
 export function parseFile(text: string): ParsedFile {
-  const lines = text.split('\n').map((l) => l.trimEnd());
+  const lines = text.replace(/^\uFEFF/, '').split('\n').map((l) => l.trimEnd());
   const meta: Meta = {};
   const blocks: Block[] = [];
   let i = 0;

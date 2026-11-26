@@ -73,3 +73,9 @@ test('unknown block, body image, alt quote, teaser label', () => {
   const t = blk('teaser', {}, '', { link: { headline: 'W', summary: '', href: '/n', label: 'page 2' } });
   assert.ok(renderPage(page([t])).includes('More on page 2 →'));
 });
+
+test('no-issue back link drops issue but keeps style', () => {
+  const h = renderPage(page([], { status: 'no-issue', search: new URLSearchParams('issue=nope&style=plain') }));
+  assert.ok(h.includes('href="/?style=plain"') && !h.includes('issue'), h);
+  assert.ok(renderPage(page([], { status: 'no-issue', search: new URLSearchParams('issue=nope') })).includes('href="/"'));
+});

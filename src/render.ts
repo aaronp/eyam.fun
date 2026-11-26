@@ -59,7 +59,7 @@ export function renderPage(page: LoadedPage): string {
   const wrap = (inner: string) => `<news-page name="${esc(page.title)}"><news-story>${inner}</news-story></news-page>`;
   if (page.status !== 'ok') {
     const head = page.status === 'not-found' ? 'Page not found' : page.status === 'no-issue' ? 'Issue not found' : 'Something went wrong';
-    return wrap(`<h2 slot="headline">${esc(head)}</h2>${page.message ? ph(page.message) : ''}<a href="${url(withParams('/', page.search))}">Back to the front page</a>`);
+    return wrap(`<h2 slot="headline">${esc(head)}</h2>${page.message ? ph(page.message) : ''}<a href="${url(withParams('/', page.status === 'no-issue' ? new URLSearchParams([...page.search].filter(([k]) => k !== 'issue')) : page.search))}">Back to the front page</a>`);
   }
   if (page.renderer) {
     const r = Object.hasOwn(pageRenderers, page.renderer) ? pageRenderers[page.renderer] : undefined;

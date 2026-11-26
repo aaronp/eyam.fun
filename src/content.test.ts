@@ -34,3 +34,16 @@ test('every section and issue loads cleanly', async () => {
     assert.ok(!/placeholder/.test(renderPage(page)), `${u}: placeholder in html`);
   }
 });
+
+test('April issue: every section loads, own name, live weather text', async () => {
+  const april = Object.values(parseFile(files['@2026-04-02/paper.md']!).meta.sections as Record<string, string>);
+  for (const s of april) {
+    const page = await loadPage(new URL(`${s}${s.includes('?') ? '&' : '?'}issue=2026-04-02`, 'http://x'), opts);
+    assert.equal(page.status, 'ok', s);
+    assert.ok(!page.blocks.some((b) => b.type === 'placeholder'), `${s}: placeholder`);
+  }
+  const old = await loadPage(new URL('/?issue=2026-04-02', 'http://x'), opts);
+  const live = await loadPage(new URL('/', 'http://x'), opts);
+  assert.notEqual(old.paper?.name, live.paper?.name);
+  assert.ok(renderPage(live).includes(files['parts/today.md']!.split('\n').find((l) => l.startsWith('**'))!.match(/Fair and mild/)![0]));
+});

@@ -166,3 +166,27 @@ test('sections keep only site paths', async () => {
   const p = await loadPage(new URL('https://x.test/'), { main: memorySource({ 'paper.md': paper, 'index.md': 'Hi' }), make: opts.make });
   assert.deepEqual(p.paper?.sections, [{ name: 'News', path: '/news' }]);
 });
+
+test('unresolvable asset path becomes #', async () => {
+  const m = memorySource({ 'paper.md': '---\nname: P\n---\n', 'index.md': '--- story\nheadline: H\nimage: ../../x.png\n---\nBody ![a](../../x.png)' });
+  const p = await loadPage(new URL('https://x.test/'), { main: m, make: opts.make });
+  assert.equal(p.status, 'ok');
+  assert.equal(p.asset(p.blocks[0]!.file, '../../x.png'), '#');
+});
+
+test('page issue: latest reads head, not @latest', async () => {
+  const gets: string[] = [];
+  const base = memorySource({ 'paper.md': '---\nname: P\n---\n', 'page.md': '---\nissue: latest\ntitle: Pinned\n---\nHi', 'x.md': '--- include\nsrc: a.md\n---\n' });
+  const m: ContentSource = { get: async (p, t) => { gets.push(`${p}@${t}`); return base.get(p, t); }, url: base.url };
+  const p = await loadPage(new URL('https://x.test/page'), { main: m, make: opts.make });
+  assert.equal(p.status, 'ok');
+  assert.ok(!gets.some((g) => g.includes('@latest')), gets.join());
+  assert.ok(gets.includes('page.md@undefined'), gets.join());
+});
+
+test('section and route paths are normalised', async () => {
+  const paper = '---\nname: P\nsections:\n  News: /news/\n  Evil: /\\evil.com\nroutes:\n  /sport/: sport.md\n---\n';
+  const p = await loadPage(new URL('https://x.test/'), { main: memorySource({ 'paper.md': paper, 'index.md': 'Hi' }), make: opts.make });
+  assert.deepEqual(p.paper?.sections, [{ name: 'News', path: '/news' }]);
+  assert.deepEqual(Object.keys(p.paper!.routes), ['/sport']);
+});

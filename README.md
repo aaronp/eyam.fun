@@ -75,7 +75,7 @@ src: games/daily/crossword.json
 ## URLs
 
 ```
-/                                     front page, latest issue, the paper's style
+/                                     front page of the live issue (the `live` tag; the plain folder for `local:`), the paper's style
 /news/plague-walk                     <path>.md, else <path>/index.md (or a routes entry)
 /news/plague-walk?issue=2026-04-02    as published in that issue
 /news?style=plain                     another style
@@ -83,7 +83,7 @@ src: games/daily/crossword.json
 
 Style order: `?style=` → the page's `style:` → `paper.md` → `broadsheet`. Links keep `issue` and `style`; the foot of every page has "Read as:" links for each style.
 
-`VITE_MAIN_SOURCE` (build-time env) sets the main source, default `local:/content`, e.g. `VITE_MAIN_SOURCE=github:me/my-paper-content bun run build`.
+`VITE_MAIN_SOURCE` (build-time env) sets the main source, default `local:/content`, e.g. `VITE_MAIN_SOURCE=github:me/my-paper-content bun run build`. A GitHub main source needs a `live` tag, or `paper.md` is missing.
 
 ## Hosting
 
@@ -98,6 +98,11 @@ src/newspaper-shell.ts     the shell: mastheads, navigation, page turning, style
 src/load.ts                URL → paper + page + resolved blocks (sources, refs, issues)
 src/render.ts              blocks → <news-page>/<news-story> HTML
 src/layout.ts              placement rules and presets
+src/parse.ts               Markdown file → metadata + blocks
+src/refs.ts                reference, path and version rules
+src/routes.ts              URL normalising, section and route lookup
+src/sources.ts             content sources (local, GitHub, memory)
+src/markdown.ts            safe Markdown and escaping
 public/css/base.css        the shared page grid and story structure
 public/css/<style>.css     tokens and typography per style
 public/content/            sample paper

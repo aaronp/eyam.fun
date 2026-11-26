@@ -45,7 +45,10 @@ try {
   msg.slot = 'body';
   msg.className = 'placeholder';
   msg.textContent = e instanceof Error ? e.message : String(e);
-  story.append(head, msg);
+  const home = document.createElement('a');
+  home.setAttribute('href', '/');
+  home.textContent = 'Back to the front page';
+  story.append(head, msg, home);
   pageEl.append(story);
   const slots = ['ear-left', 'ear-right'].map((s) => Object.assign(document.createElement('span'), { slot: s }));
   shell.replaceChildren(...slots, pageEl);

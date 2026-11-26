@@ -3,7 +3,7 @@
   "private": true,
   "version": "0.1.0",
   "type": "module",
-  "description": "Newspaper starter: broadsheet, tabloid, gazette and digital editions built on one <newspaper-shell> web component.",
+  "description": "A content-driven newspaper: Markdown pages and issues rendered in five styles (broadsheet, tabloid, gazette, digital, plain) by one <newspaper-shell> web component.",
   "scripts": {
     "build": "vite build",
     "dev": "vite",

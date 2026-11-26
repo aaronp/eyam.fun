@@ -32,6 +32,9 @@ export interface PinContext { issue?: string; pagePin?: string; recorded: Readon
 export function versionFor(source: string, tag: string | undefined, ctx: PinContext): string | undefined {
   if (tag === 'latest') return undefined;
   if (tag) return tag;
-  if (source === 'main') return ctx.pagePin ?? ctx.issue ?? 'live';
+  if (source === 'main') {
+    const v = ctx.pagePin ?? ctx.issue ?? 'live';
+    return v === 'latest' ? undefined : v;
+  }
   return ctx.recorded[source] ?? 'live';
 }
