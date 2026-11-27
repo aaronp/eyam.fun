@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { errorMessage, includeSrc, isEditable, isTopLevel, moveDelta, panelRights, publishable, publishLines, saveLabel } from './mode.ts';
+import { errorMessage, includeSrc, isEditable, isTopLevel, moveDelta, panelRights, publishable, publishLines, saveLabel, siteAddress } from './mode.ts';
 import { ApiError } from './api.ts';
 
 const rights = new Map([['index.md', { layout: true, edit: true }], ['x.md', { layout: false, edit: false }]]);
@@ -52,4 +52,9 @@ test('publish only for main-source pages', () => {
   assert.equal(publishable({ file: { source: 'v1', path: 'index.md' } as never }), false);
   assert.equal(publishable({}), false);
   assert.equal(publishable(null), false);
+});
+
+test('siteAddress is the identity mapping', () => {
+  assert.equal(siteAddress.toAddress(new URL('http://x/news?issue=T#a')), '/news?issue=T#a');
+  assert.equal(siteAddress.fromAddress({ href: 'http://x/news?style=plain' } as Location).pathname, '/news');
 });

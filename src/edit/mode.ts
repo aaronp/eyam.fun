@@ -1,7 +1,7 @@
 import './edit.css';
 import { loadPage, type LoadedPage } from '../load.ts';
-import { createSource } from '../sources.ts';
-import { normalizePath } from '../routes.ts';
+import { createSource, type ContentSource } from '../sources.ts';
+import { normalizePath, withParams } from '../routes.ts';
 import { DISPLAY_VALUES } from '../render.ts';
 import { PRESETS } from '../layout.ts';
 import { DISPLAY_KEYS, type Rights } from '../permissions.ts';
@@ -9,7 +9,14 @@ import { ApiError, createApi, type Api, type Published } from './api.ts';
 import { EditSession, insert, move, remove, setDisplay, setPreset } from './model.ts';
 import type { Doc } from '../doc.ts';
 
-type Show = (page: LoadedPage, opts?: { edit?: boolean }) => void;
+import type { Show } from '../show.ts';
+
+/** How a site URL maps to the browser's address bar (identity on the site; the playground maps it into ?page=). */
+export interface Address { toAddress(site: URL): string; fromAddress(loc: Pick<Location, 'href'>): URL }
+export const siteAddress: Address = {
+  toAddress: (u) => u.pathname + u.search + u.hash,
+  fromAddress: (loc) => new URL(loc.href),
+};
 type PanelHook = (el: HTMLElement, file: string, index: number, rights: Rights) => void;
 
 const TOKEN_KEY = 'eyam-token';
@@ -62,7 +69,7 @@ export const includeSrc = (input: string): string | null => {
 
 // ---- state ----
 
-let st: { api: Api; session: EditSession; show: Show; url: URL; page: LoadedPage | null; editing: boolean; rights: Map<string, Rights> } | null = null;
+let st: { api: Api; session: EditSession; show: Show; url: URL; source: ContentSource; address: Address; page: LoadedPage | null; editing: boolean; rights: Map<string, Rights> } | null = null;
 let hooks: PanelHook[] = [];
 let flushers: (() => Promise<void>)[] = [];
 let ui: { bar: HTMLElement; err: HTMLElement; save: HTMLButtonElement; publish: HTMLButtonElement; toggle: HTMLButtonElement; extra: HTMLElement } | null = null;
@@ -125,8 +132,7 @@ export async function rerender(): Promise<void> {
   const mine = ++seq;
   const u = new URL(st.url);
   u.searchParams.set('issue', 'latest');
-  const base = import.meta.env?.VITE_MAIN_SOURCE ?? 'local:/content';
-  const page = await loadPage(u, { main: st.session.source(createSource(base)), make: createSource });
+  const page = await loadPage(u, { main: st.session.source(st.source), make: createSource });
   if (mine !== seq) return; // a newer render superseded this one
   st.page = page;
   st.show(page, { edit: st.editing });
@@ -230,9 +236,13 @@ async function setEditing(on: boolean) {
   try { await rerender(); } catch (e) { fail(e); }
 }
 
-export async function startEditMode(o: { token: string; show: Show; url: URL }): Promise<void> {
-  const api = createApi(o.token);
-  st = { api, session: new EditSession(api), show: o.show, url: o.url, page: null, editing: false, rights: new Map() };
+export async function startEditMode(o: {
+  token: string; show: Show; url: URL;
+  api?: Api; source?: ContentSource; address?: Address; editing?: boolean; playground?: boolean;
+}): Promise<void> {
+  const api = o.api ?? createApi(o.token);
+  const source = o.source ?? createSource(import.meta.env?.VITE_MAIN_SOURCE ?? 'local:/content');
+  st = { api, session: new EditSession(api), show: o.show, url: o.url, source, address: o.address ?? siteAddress, page: null, editing: false, rights: new Map() };
   const toggle = el('button', { type: 'button', textContent: '✎ Edit', onclick: () => void setEditing(!st!.editing) });
   const save = el('button', { type: 'button', className: 'ed-only', textContent: saveLabel(0), disabled: true, onclick: async () => {
     ui!.err.textContent = '';
@@ -248,11 +258,31 @@ export async function startEditMode(o: { token: string; show: Show; url: URL }):
   } });
   const extra = el('span', { className: 'ed-only' });
   const err = el('div', { className: 'ed-err', role: 'alert' });
-  const bar = el('div', { className: 'ed-bar' }, toggle, extra, save, publish, out, err);
+  // the playground has nothing to sign out of or publish to: those buttons stay out of its bar
+  const bar = el('div', { className: 'ed-bar' }, toggle, extra, save, ...(o.playground ? [] : [publish, out]), err);
   for (const c of bar.querySelectorAll<HTMLElement>('.ed-only')) c.hidden = true;
   ui = { bar, err, save, publish, toggle, extra };
   document.body.append(bar);
   addEventListener('beforeunload', guard);
+  addEventListener('popstate', () => void go(st!.address.fromAddress(location), false));
+  if (o.editing) await setEditing(true);
+}
+
+/** The editor bar, so a host page (the playground) can add its own buttons. */
+export const bar = (): HTMLElement => { if (!ui) throw new Error('edit mode not started'); return ui.bar; };
+
+async function go(url: URL, push: boolean): Promise<void> {
+  try { await flush(); } catch (e) { return fail(e); }
+  st!.url = url;
+  if (push) history.pushState(null, '', st!.address.toAddress(url));
+  try { await rerender(); } catch (e) { fail(e); }
+}
+
+/** Shows another page without a reload, keeping `issue`/`style` and the session's unsaved edits. */
+export function navigate(sitePath: string): Promise<void> {
+  const cur = st!.url;
+  const keep = new URLSearchParams([...cur.searchParams].filter(([k]) => k === 'issue' || k === 'style'));
+  return go(new URL(withParams(sitePath, keep), cur), true);
 }
 
 function guard(e: BeforeUnloadEvent) {
