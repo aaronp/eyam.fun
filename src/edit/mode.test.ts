@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { errorMessage, includeSrc, isEditable, isTopLevel, moveDelta, panelRights, publishable, publishLines, saveLabel, siteAddress } from './mode.ts';
+import { errorMessage, includeSrc, isEditable, isTopLevel, moveDelta, panelRights, publishable, publishLines, saveLabel, siteAddress, pageChanged } from './mode.ts';
 import { ApiError } from './api.ts';
 
 const rights = new Map([['index.md', { layout: true, edit: true }], ['x.md', { layout: false, edit: false }]]);
@@ -57,4 +57,12 @@ test('publish only for main-source pages', () => {
 test('siteAddress is the identity mapping', () => {
   assert.equal(siteAddress.toAddress(new URL('http://x/news?issue=T#a')), '/news?issue=T#a');
   assert.equal(siteAddress.fromAddress({ href: 'http://x/news?style=plain' } as Location).pathname, '/news');
+});
+
+test('pageChanged: history entries that differ only by hash are not a new page', () => {
+  const u = (s: string) => new URL(s, 'http://x');
+  assert.equal(pageChanged(u('/news?issue=T'), u('/news?issue=T#story')), false);
+  assert.equal(pageChanged(u('/news#a'), u('/news#b')), false);
+  assert.equal(pageChanged(u('/news'), u('/sport')), true);
+  assert.equal(pageChanged(u('/news?issue=T'), u('/news')), true);
 });

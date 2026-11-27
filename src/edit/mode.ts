@@ -13,6 +13,9 @@ import type { Show } from '../show.ts';
 
 /** How a site URL maps to the browser's address bar (identity on the site; the playground maps it into ?page=). */
 export interface Address { toAddress(site: URL): string; fromAddress(loc: Pick<Location, 'href'>): URL }
+/** A history move is a new page only when path or query changed; hash-only moves (anchors) just scroll. */
+export const pageChanged = (from: URL, to: URL): boolean => from.pathname + from.search !== to.pathname + to.search;
+
 export const siteAddress: Address = {
   toAddress: (u) => u.pathname + u.search + u.hash,
   fromAddress: (loc) => new URL(loc.href),
@@ -273,7 +276,10 @@ export async function startEditMode(o: {
   ui = { bar, err, save, publish, toggle, extra };
   document.body.append(bar);
   addEventListener('beforeunload', guard);
-  addEventListener('popstate', () => void go(st!.address.fromAddress(location), false));
+  addEventListener('popstate', () => {
+    const to = st!.address.fromAddress(location);
+    if (pageChanged(st!.url, to)) void go(to, false);
+  });
   try { (await import('./pages.ts')).install(); } catch (e) { console.error(e); }
   if (o.editing) await setEditing(true);
 }
