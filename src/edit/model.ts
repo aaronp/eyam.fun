@@ -92,8 +92,9 @@ export const insert = (doc: Doc, i: number, block: Block): Doc => {
 
 export function setDisplay(doc: Doc, i: number, key: string, value: string | null): Doc {
   const b = doc.blocks[i]!.block;
-  const meta = Object.fromEntries(Object.entries(b.meta).filter(([k]) => k !== key || value !== null).map(([k, v]) => [k, k === key ? value! : v]));
-  if (value !== null && !(key in b.meta)) meta[key] = value;
+  const meta = { ...b.meta };
+  if (value === null) delete meta[key];
+  else meta[key] = value;
   return editBlock(doc, i, { ...b, meta });
 }
 

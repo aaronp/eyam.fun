@@ -8,7 +8,9 @@ import { createSource } from './sources.ts';
 const shell = document.querySelector<NewspaperShell>('newspaper-shell')!;
 const styleLink = document.querySelector<HTMLLinkElement>('#style')!;
 
-const { token, hash } = takeToken(location.hash, localStorage);
+let session: { token: string | null; hash: string };
+try { session = takeToken(location.hash, sessionStorage); } catch { session = { token: null, hash: location.hash }; }
+const { token, hash } = session;
 if (hash !== location.hash) history.replaceState(null, '', location.pathname + location.search + hash);
 
 const setExpanded = (st: Element, on: boolean) => {
@@ -65,7 +67,9 @@ try {
   });
   show(page);
   // only signed-in visitors download editor code
-  if (token) await (await import('./edit/mode.ts')).startEditMode({ token, show, url });
+  if (token) {
+    try { await (await import('./edit/mode.ts')).startEditMode({ token, show, url }); } catch (e) { console.error(e); }
+  }
 } catch (e) {
   console.error(e);
   styleLink.href = '/css/broadsheet.css';
