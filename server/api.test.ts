@@ -8,31 +8,39 @@ const env: Env = { DEV_AUTH: '1', ADMIN_CLAIM: 'role:admin' };
 const enc = (s: string) => new TextEncoder().encode(s);
 const DAY = '---\ntitle: Day\n---\n--- story\nheadline: H\n---\nbody\n';
 
-function memStore(init: Record<string, string> = {}) {
+function memStore(init: Record<string, string> = {}, liveInit?: Record<string, string | Uint8Array>) {
   const reads: string[] = [];
   const files = new Map<string, Uint8Array>(Object.entries(init).map(([k, v]) => [k, enc(v)]));
-  const commits: { files: { path: string; bytes: Uint8Array }[]; message: string }[] = [];
+  // undefined = no live branch; reads/commits on 'live' use this map, everything else the default branch
+  const live = liveInit && new Map<string, Uint8Array>(Object.entries(liveInit).map(([k, v]) => [k, typeof v === 'string' ? enc(v) : v]));
+  const on = (branch?: string) => {
+    if (branch !== 'live') return files;
+    if (!live) throw new Error('no live branch');
+    return live;
+  };
+  const commits: { files: { path: string; bytes: Uint8Array }[]; message: string; branch?: string }[] = [];
   let fail: Error | undefined;
   let before: (() => void) | undefined; // runs inside commit, before expectations: simulates a concurrent write
   const store: Store = {
     local: false,
-    async read(p) {
-      reads.push(p);
-      const b = files.get(p);
+    async read(p, branch) {
+      reads.push(branch === 'live' ? `live:${p}` : p);
+      const b = on(branch).get(p);
       return b ? { bytes: b, sha: await blobSha(b) } : null;
     },
-    async commit(fs, message, _branch, expect = {}) {
+    async commit(fs, message, branch, expect = {}) {
       if (fail) throw fail;
       before?.();
+      const m = on(branch);
       for (const [p, s] of Object.entries(expect))
-        if ((files.has(p) ? await blobSha(files.get(p)!) : null) !== s) throw new StoreConflict('changed', p);
-      commits.push({ files: fs, message });
-      for (const f of fs) files.set(f.path, f.bytes);
+        if ((m.has(p) ? await blobSha(m.get(p)!) : null) !== s) throw new StoreConflict('changed', p);
+      commits.push({ files: fs, message, branch });
+      for (const f of fs) m.set(f.path, f.bytes);
       return `c${commits.length}`;
     },
-    async hasBranch() { return true; },
+    async hasBranch(b) { return b !== 'live' || !!live; },
   };
-  return { store, files, commits, reads, failWith: (e: Error) => (fail = e), beforeCommit: (f: () => void) => (before = f) };
+  return { store, files, live, commits, reads, failWith: (e: Error) => (fail = e), beforeCommit: (f: () => void) => (before = f) };
 }
 const fixture = () => memStore({
   'index.md': '---\ncan-layout: role:editor\n---\n',
@@ -258,4 +266,109 @@ test('newlines in sub are stripped from commit messages', async () => {
     body: JSON.stringify({ files: [{ path: 'n.md', text: 'x', baseSha: null }] }) }), env, m.store);
   assert.equal(res.status, 200);
   assert.equal(m.commits[0]!.message, 'Edit n.md (evil Signed-off-by: x)');
+});
+
+const PAGE = `---
+title: Day
+---
+--- story
+headline: H
+image: images/a.jpg
+continued: /carnival/more
+---
+![b](images/b.png) ![w](https://x.example/y.jpg) ![g](images/gone.jpg)
+--- include
+src: box.md
+---
+--- include
+src: /locked/box.md
+---
+--- include
+src: weather:today.md
+---
+--- include
+src: https://x.example/a.md
+---
+--- include
+src: box.md@T
+---
+--- story
+headline: Old
+image: ../../x.jpg
+continued: carnival/old
+---
+old
+`;
+const img = (n: number) => new Uint8Array([0xff, 0xd8, 0xff, n]);
+const pubFixture = (liveInit: Record<string, string | Uint8Array> | null = { 'carnival/day.md': DAY, 'carnival/old/index.md': 'old' }) => {
+  const m = memStore({
+    'index.md': '---\ncan-layout: role:editor\n---\n',
+    'paper.md': '---\nname: P\n---\n',
+    'carnival/index.md': '---\ncan-edit: category:carnival\n---\n',
+    'carnival/day.md': PAGE,
+    'carnival/box.md': '--- include\nsrc: day.md\n---\n--- story\nimage: images/a.jpg\n---\nbox\n',
+    'carnival/more.md': '--- story\nheadline: More\nimage: images/m.jpg\n---\nm\n',
+    'carnival/old/index.md': 'old',
+    'locked/index.md': '---\ncan-edit: role:other\n---\n',
+    'locked/box.md': 'locked',
+  }, liveInit ?? undefined);
+  for (const [i, n] of ['a.jpg', 'b.png', 'm.jpg'].entries()) m.files.set(`carnival/images/${n}`, img(i));
+  return m;
+};
+const publish = (store: Store, as: string, path: string) =>
+  call(store, as, '/api/publish', { method: 'POST', body: JSON.stringify({ path }) });
+const CARRIED = ['carnival/day.md', 'carnival/images/a.jpg', 'carnival/images/b.png', 'carnival/more.md', 'carnival/images/m.jpg', 'carnival/box.md'];
+const SKIPPED = [
+  { path: 'carnival/images/gone.jpg', reason: 'missing' },
+  { path: 'locked/box.md', reason: 'no rights' },
+  { path: 'box.md@T', reason: 'pinned' },
+  { path: '../../x.jpg', reason: 'bad path' },
+];
+
+test('publish carries the page, its images, editable includes and new continued pages in one live commit', async () => {
+  const m = pubFixture();
+  const r = await publish(m.store, 'category:carnival', 'carnival/day.md');
+  assert.equal(r.status, 200);
+  assert.deepEqual(r.body, { commit: 'c1', carried: CARRIED, skipped: SKIPPED });
+  assert.equal(m.commits.length, 1);
+  const c = m.commits[0]!;
+  assert.equal(c.branch, 'live');
+  assert.equal(c.message, 'Publish carnival/day.md (dev-category:carnival)');
+  assert.deepEqual(c.files.map((f) => f.path), CARRIED);
+  for (const f of c.files) assert.deepEqual([...f.bytes], [...m.files.get(f.path)!]);
+  assert.equal(new TextDecoder().decode(m.live!.get('carnival/old/index.md')), 'old');
+});
+
+test('publish of the root page also carries paper.md', async () => {
+  const m = pubFixture();
+  m.files.set('index.md', enc('---\ncan-layout: role:editor\n---\n![p](images/p.webp)\n'));
+  m.files.set('images/p.webp', img(9));
+  const r = await publish(m.store, 'editor', '/index.md');
+  assert.deepEqual(r.body, { commit: 'c1', carried: ['index.md', 'images/p.webp', 'paper.md'], skipped: [] });
+  assert.deepEqual(m.commits[0]!.files.map((f) => f.path), ['index.md', 'images/p.webp', 'paper.md']);
+});
+
+test('publish on a local store is a dry run', async () => {
+  const m = pubFixture();
+  const local: Store = { ...m.store, local: true, commit: () => assert.fail('no commit in dry run') };
+  const r = await publish(local, 'category:carnival', 'carnival/day.md');
+  assert.equal(r.status, 200);
+  // local has no separate live branch: continued pages that exist are all listed
+  assert.deepEqual(r.body, { carried: [...CARRIED, 'carnival/old/index.md'], skipped: SKIPPED, dryRun: true });
+});
+
+test('publish refusals: no live, no rights, missing page, bad path, live changed', async () => {
+  const none = pubFixture(null);
+  assert.deepEqual(await publish(none.store, 'admin', 'carnival/day.md'), { status: 409, body: { error: 'no live branch' } });
+  const m = pubFixture();
+  const no = await publish(m.store, 'category:other', 'carnival/day.md');
+  assert.equal(no.status, 403);
+  assert.equal(no.body.need, 'edit');
+  assert.equal((await publish(m.store, 'admin', 'carnival/nope.md')).status, 404);
+  assert.equal((await publish(m.store, 'admin', '../x.md')).status, 400);
+  assert.equal((await call(m.store, 'admin', '/api/publish', { method: 'POST', body: 'nope' })).status, 400);
+  m.beforeCommit(() => m.live!.set('carnival/box.md', enc('someone else')));
+  const r = await publish(m.store, 'admin', 'carnival/day.md');
+  assert.deepEqual(r, { status: 409, body: { error: 'changed since you opened it', path: 'carnival/box.md' } });
+  assert.equal(m.commits.length, 0);
 });

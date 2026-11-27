@@ -2,9 +2,10 @@
 // from the stored files at the default-branch head, never from what the client sends.
 import { parseFile } from '../src/parse.ts';
 import { canCreate, classify, rightsFor, type ReadMeta } from '../src/permissions.ts';
-import { normalizePath } from '../src/routes.ts';
+import { parseRef, resolvePath } from '../src/refs.ts';
+import { contentCandidates, normalizePath } from '../src/routes.ts';
 import { devRoutes, verify, type Env } from './auth.ts';
-import { blobSha, StoreConflict, text, type Store } from './store.ts';
+import { blobSha, StoreConflict, text, type Store, type Stored } from './store.ts';
 
 const MAX_FILE = 256 * 1024;
 const MAX_FILES = 20;
@@ -201,6 +202,108 @@ async function upload({ req, url, env, store, user, readMeta }: Ctx) {
   return fail(409, 'changed since you opened it');
 }
 
+const LIVE = 'live';
+const MAX_PUBLISH_BODY = 64 * 1024;
+const SCHEME = /^[a-z][a-z0-9+.-]*:/i;
+// `![alt](url` in markdown bodies; the url ends at whitespace or ')'
+const MD_IMAGE = /!\[[^\]]*\]\(\s*<?([^\s)>]+)/g;
+
+async function publish({ req, env, store, user, readMeta }: Ctx) {
+  let raw: unknown;
+  try {
+    raw = (JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(await readCapped(req, MAX_PUBLISH_BODY))) as { path?: unknown } | null)?.path;
+  } catch (e) {
+    if (e instanceof TooLarge) throw e;
+    return fail(400, 'bad json');
+  }
+  const path = typeof raw === 'string' ? checkPath(raw, 'md') : null;
+  if (!path) return fail(400, 'bad path', typeof raw === 'string' ? { path: raw } : {});
+  if (!(await rightsFor(path, user.claims, readMeta, env.ADMIN_CLAIM)).edit) return fail(403, 'edit not allowed', { path, need: 'edit' });
+  const page = await store.read(path);
+  if (!page) return fail(404, 'not found', { path });
+  if (!store.local && !(await store.hasBranch(LIVE))) return fail(409, 'no live branch');
+
+  // Everything is read from the default-branch head; `seen` dedupes carried and skipped alike and guards include loops.
+  const carried = new Map<string, Stored>();
+  const skipped: { path: string; reason: string }[] = [];
+  const seen = new Set<string>();
+  const skip = (p: string, reason: string) => {
+    if (!seen.has(p)) seen.add(p), skipped.push({ path: p, reason });
+  };
+  const resolved = (from: string, p: string, kind: 'md' | 'image') => {
+    try { return checkPath(resolvePath(from, p), kind); } catch { return null; }
+  };
+  const editable = async (p: string) => (await rightsFor(p, user.claims, readMeta, env.ADMIN_CLAIM)).edit;
+
+  const image = async (from: string, ref: string) => {
+    if (SCHEME.test(ref) || ref.startsWith('//')) return; // remote
+    const p = resolved(from, ref, 'image');
+    if (!p) return skip(ref, 'bad path');
+    if (seen.has(p)) return;
+    const s = await store.read(p);
+    if (!s) return skip(p, 'missing');
+    seen.add(p), carried.set(p, s);
+  };
+
+  // ponytail: one read per referenced file, unbounded; cap the walk if pages ever hit the subrequest limit.
+  const walk = async (file: string, s: Stored) => {
+    seen.add(file), carried.set(file, s);
+    for (const b of parseFile(text(s)).blocks) {
+      if (b.meta.image) await image(file, b.meta.image);
+      for (const m of b.body.matchAll(MD_IMAGE)) await image(file, m[1]!);
+      const src = b.meta.src;
+      if (b.type === 'include' && src && !/^https?:\/\//.test(src)) {
+        const r = parseRef(src);
+        if (r.source) continue; // another source: not ours to publish
+        if (r.tag) { skip(src, 'pinned'); continue; }
+        const p = resolved(file, r.path, 'md');
+        if (!p) { skip(src, 'bad path'); continue; }
+        await follow(p);
+      }
+      const cont = b.type === 'story' ? b.meta.continued : undefined;
+      if (cont) {
+        const site = normalizePath(cont.startsWith('/') ? cont : `/${cont}`);
+        // routes in paper.md may point at other sources, so only the plain candidates count
+        const cands = site === null ? [] : contentCandidates(site, {}).map((c) => checkPath(c, 'md'));
+        if (!cands.length || cands.some((c) => !c)) { skip(cont, 'bad path'); continue; }
+        let target: string | undefined;
+        for (const c of cands as string[]) if (seen.has(c) || (await store.read(c))) { target = c; break; }
+        if (!target) { skip(cands[0]!, 'missing'); continue; }
+        if (seen.has(target)) continue;
+        // A local store has no separate live branch, so a dry run lists every existing continued page.
+        if (!store.local && (await store.read(target, LIVE))) { seen.add(target); continue; }
+        await follow(target);
+      }
+    }
+  };
+  const follow = async (p: string) => {
+    if (seen.has(p)) return;
+    if (!(await editable(p))) return skip(p, 'no rights');
+    const s = await store.read(p);
+    if (!s) return skip(p, 'missing');
+    await walk(p, s);
+  };
+
+  await walk(path, page);
+  if (path === 'index.md') {
+    const paper = await store.read('paper.md');
+    if (paper) carried.set('paper.md', paper);
+  }
+
+  const list = [...carried.keys()];
+  if (store.local) return json({ carried: list, skipped, dryRun: true });
+  const expect: Record<string, string | null> = {};
+  for (const p of list) expect[p] = (await store.read(p, LIVE))?.sha ?? null;
+  try {
+    const commit = await store.commit(list.map((p) => ({ path: p, bytes: carried.get(p)!.bytes })), `Publish ${path} (${who(user.sub)})`, LIVE, expect);
+    return json({ commit, carried: list, skipped });
+  } catch (e) {
+    if (e instanceof StoreConflict) return fail(409, 'changed since you opened it', { path: e.path ?? path });
+    throw e;
+  }
+}
+
 const ROUTES: Record<string, (c: Ctx) => Promise<Response>> = {
   'GET /api/me': me, 'GET /api/file': file, 'POST /api/save': save, 'POST /api/upload': upload,
+  'POST /api/publish': publish,
 };

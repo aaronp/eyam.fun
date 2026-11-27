@@ -62,7 +62,11 @@ export function githubStore(o: { repo: string; token: string; branch?: string; f
     const r = await call('GET', `/contents/${path.split('/').map(encodeURIComponent).join('/')}?ref=${encodeURIComponent(ref)}`);
     if (r.status === 404) return null;
     const j = await ok(r, 'read');
-    return { bytes: fromB64(j.content), sha: j.sha };
+    if (Array.isArray(j)) return null; // a directory, like localStore's EISDIR
+    // Files over 1 MB come back as encoding "none" with empty content; fetch the blob instead.
+    const b = j.encoding === 'none' || (j.content === '' && j.size > 0) ? await ok(await call('GET', `/git/blobs/${j.sha}`), 'blob') : j;
+    if (b.encoding !== 'base64') throw new Error(`GitHub read: unknown encoding ${b.encoding} for ${path}`);
+    return { bytes: fromB64(b.content), sha: j.sha };
   };
 
   return {

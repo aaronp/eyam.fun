@@ -49,7 +49,7 @@ const API = 'https://api.github.com/repos/o/r';
 
 test('githubStore read', async () => {
   const { f, calls } = fake((_m, url) =>
-    url.includes('x.md') ? { status: 200, json: { content: b64('hé') .replace(/(.{4})/g, '$1\n'), sha: 'abc' } } : { status: 404 });
+    url.includes('x.md') ? { status: 200, json: { content: b64('hé') .replace(/(.{4})/g, '$1\n'), encoding: 'base64', sha: 'abc' } } : { status: 404 });
   const s = githubStore({ repo: 'o/r', token: 'T', fetch: f });
   const got = await s.read('news/x.md');
   assert.equal(got!.sha, 'abc');
@@ -58,6 +58,20 @@ test('githubStore read', async () => {
   assert.equal(calls[0]!.headers.get('user-agent'), 'eyam-editor');
   assert.equal(await s.read('nope.md', 'b'), null);
   assert.equal(await s.hasBranch('b'), false);
+});
+
+test('githubStore read falls back to the blob API for files over 1 MB', async () => {
+  const { f, calls } = fake((_m, url) =>
+    url.includes('/contents/big.jpg') ? { status: 200, json: { content: '', encoding: 'none', size: 3, sha: 'BIG' } }
+      : url.endsWith('/git/blobs/BIG') ? { status: 200, json: { content: 'AP8B\n', encoding: 'base64', sha: 'BIG' } }
+      : url.includes('/contents/odd.md') ? { status: 200, json: { content: 'x', encoding: 'utf-16', sha: 'O' } }
+      : { status: 404 });
+  const s = githubStore({ repo: 'o/r', token: 'T', fetch: f });
+  const got = await s.read('big.jpg', 'live');
+  assert.deepEqual([...got!.bytes], [0, 255, 1]);
+  assert.equal(got!.sha, 'BIG');
+  assert.equal(calls[1]!.url, `${API}/git/blobs/BIG`);
+  await assert.rejects(s.read('odd.md'), /encoding/);
 });
 
 function commitHandler(patch: number) {
@@ -101,7 +115,7 @@ test('githubStore commit conflict on 422', async () => {
 
 test('githubStore commit checks expectations at the head commit', async () => {
   const contents = (url: string) =>
-    url.includes('/contents/a.md?ref=H') ? { status: 200, json: { content: b64('x'), sha: 'S1' } }
+    url.includes('/contents/a.md?ref=H') ? { status: 200, json: { content: b64('x'), encoding: 'base64', sha: 'S1' } }
       : url.includes('/contents/') ? { status: 404 } : null;
   const handler = (m: string, url: string) => contents(url) ?? commitHandler(200)(m, url);
   const bad = fake(handler);
