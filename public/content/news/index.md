@@ -1,6 +1,6 @@
 ---
 title: News
-layout: big-picture
+layout: lead-and-briefs
 ---
 
 --- story
@@ -15,18 +15,21 @@ caption: [Photo caption. Photographer / Agency.]
 The annual commemoration began at the church. Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor incididunt ut labore et dolore magna aliqua. Ut enim ad minim veniam, quis nostrud exercitation ullamco laboris nisi ut aliquip ex ea commodo consequat.
 
 --- story
-kicker: [Business]
-headline: [Feature headline over two columns]
-byline: By [Columnist]
+kicker: [Opinion]
+headline: Carnival!
+byline: By Jayne
+size: lead
+summary: xxx
 ---
-[A feature sets its body in columns.] Lorem ipsum dolor sit amet, consectetur adipiscing elit, sed do eiusmod tempor incididunt ut labore et dolore magna aliqua. Ut enim ad minim veniam, quis nostrud exercitation ullamco laboris nisi ut aliquip ex ea commodo consequat. Duis aute irure dolor in reprehenderit in voluptate velit esse cillum dolore eu fugiat nulla pariatur.
+Everyone should just go and fuck themselves. Seriously. I've had enough of this village. Get fucked. Immedately. Nobody likes you. They never did. They just wanted you to leave.
 
 --- story
-kicker: [Opinion]
-headline: [Another feature headline]
-byline: By [Columnist]
+kicker: Business
+headline: Whatever
+byline: By Aaron
+summary: fuck you
 ---
-[Second feature.] Excepteur sint occaecat cupidatat non proident, sunt in culpa qui officia deserunt mollit anim id est laborum. Sed ut perspiciatis unde omnis iste natus error sit voluptatem accusantium doloremque laudantium, totam rem aperiam.
+Go *fuck* yourself
 
 --- story
 kicker: [Markets]
@@ -37,3 +40,8 @@ headline: [Prices at the close]
 | [Item one] | [0.00] |
 | [Item two] | [0.00] |
 | [Item three] | [0.00] |
+--- include
+src: /testing
+---
+
+
