@@ -21,7 +21,7 @@ import { newPageText } from './model.ts';
 interface Open {
   el: HTMLElement; file: string; path: string; index: number; old: Block;
   editor: Editor; initial: string; fields: HTMLElement[]; cont: HTMLSelectElement;
-  snap: string; frame: HTMLIFrameElement; badge: HTMLElement; msg: HTMLElement; style: Style; width: number; timer?: ReturnType<typeof setTimeout>;
+  snap: string; uploads: Promise<void>; pending: number; frame: HTMLIFrameElement; badge: HTMLElement; msg: HTMLElement; style: Style; width: number; timer?: ReturnType<typeof setTimeout>;
 }
 
 const NEW = '\0new';
@@ -101,7 +101,7 @@ async function openNow(target: HTMLElement): Promise<void> {
     .use(commonmark).use(history).use(listener)
     .create();
   const o: Open = {
-    el, file, path, index, old, editor, snap: JSON.stringify(old), initial: editor.action(getMarkdown()), fields, cont, frame, badge, msg,
+    el, file, path, index, old, editor, snap: JSON.stringify(old), uploads: Promise.resolve(), pending: 0, initial: editor.action(getMarkdown()), fields, cont, frame, badge, msg,
     style: currentPage()?.style ?? 'broadsheet', width,
   };
   if (clipH > 0) { const line = h('div', { className: 'ed-clipline', title: 'Clip height' }); line.style.height = `${clipH}px`; body.append(line); }
@@ -168,8 +168,17 @@ function takeImages(e: Event, dt: DataTransfer | null, o: Open) {
 }
 
 /** Shrinks and uploads a photo: sets `image:` (the 📷 button) or inserts it at the cursor (paste/drop). */
-async function photo(o: Open, file: Blob, asImage: boolean): Promise<void> {
-  o.msg.textContent = 'Uploading…';
+function photo(o: Open, file: Blob, asImage: boolean): Promise<void> {
+  // one at a time per editor: same-slug uploads would race on the server's file name and branch head
+  o.pending++;
+  o.msg.textContent = `Uploading…${o.pending > 1 ? ` (${o.pending - 1} left)` : ''}`;
+  return (o.uploads = o.uploads.then(() => upload(o, file, asImage)).finally(() => {
+    o.pending--;
+    if (o.pending > 0) o.msg.textContent = `Uploading…${o.pending > 1 ? ` (${o.pending - 1} left)` : ''}`;
+  }));
+}
+
+async function upload(o: Open, file: Blob, asImage: boolean): Promise<void> {
   try {
     const { blob } = await shrink(file);
     const name = slug(o.fields[1]!.textContent ?? '').slice(0, 60).replace(/-+$/, '') || 'photo';
@@ -182,9 +191,9 @@ async function photo(o: Open, file: Blob, asImage: boolean): Promise<void> {
       const view = ctx.get(editorViewCtx);
       view.dispatch(view.state.tr.replaceSelectionWith(view.state.schema.nodes.image!.create({ src: rel, alt: '' })));
     });
-    o.msg.textContent = '';
+    if (o.pending <= 1) o.msg.textContent = '';
     refresh(o);
-  } catch (e) { o.msg.textContent = photoError(e); }
+  } catch (e) { console.error(e); o.msg.textContent = photoError(e); }
 }
 
 function schedule() {
