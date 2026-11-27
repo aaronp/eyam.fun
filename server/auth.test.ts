@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { SignJWT, generateKeyPair } from 'jose';
+import { SignJWT, exportJWK, generateKeyPair } from 'jose';
 import { devRoutes, signDev, verify, type Env } from './auth.ts';
 
 const dev: Env = { DEV_AUTH: '1' };
@@ -74,4 +74,22 @@ test('login page escapes reflected values', async () => {
   assert.equal(res.headers.get('content-type'), 'text/html; charset=utf-8');
   assert.ok(!html.includes('<script>x'));
   assert.ok(html.includes('as=admin'));
+});
+
+test('production: WELIVE_JWKS_URL verifies its own keys and rejects dev-minted tokens', async () => {
+  const { privateKey, publicKey } = await generateKeyPair('RS256');
+  const jwks = { keys: [{ ...(await exportJWK(publicKey)), alg: 'RS256', kid: 'k1' }] };
+  const real = globalThis.fetch;
+  globalThis.fetch = (async (u: string | URL | Request) =>
+    String(u instanceof Request ? u.url : u) === 'https://id.example/jwks' ? Response.json(jwks) : new Response(null, { status: 404 })) as typeof fetch;
+  try {
+    const prod: Env = { WELIVE_JWKS_URL: 'https://id.example/jwks' };
+    const tok = await new SignJWT({ role: 'editor' }).setProtectedHeader({ alg: 'RS256', kid: 'k1' }).setSubject('u1').setAudience('eyam-fun').setExpirationTime('1h').sign(privateKey);
+    const v = await verify(get('/', tok), prod);
+    assert.equal(v?.sub, 'u1');
+    assert.ok(v?.claims.has('role:editor'));
+    assert.equal(await verify(get('/', await signDev({ role: 'admin' }, 's', 'eyam-fun', '1h')), prod), null);
+  } finally {
+    globalThis.fetch = real;
+  }
 });
