@@ -44,10 +44,10 @@ export const errorMessage = (e: unknown): string => {
 };
 
 /** Lines for the publish dialog (plain text). */
-export const publishLines = (r: Published): string[] => {
-  if (r.dryRun) return [`Local mode: would publish ${r.carried.join(', ') || 'nothing'}`, ...r.skipped.map((s) => `Not yet live: ${s.path} (${s.reason})`)];
-  return [`Published: ${r.carried.join(', ') || 'nothing'}`, ...r.skipped.map((s) => `Not yet live: ${s.path} (${s.reason})`)];
-};
+export const publishLines = (r: Published): string[] => [
+  `${r.dryRun ? 'Local mode: would publish' : 'Published:'} ${r.carried.join(', ') || 'nothing'}`,
+  ...r.skipped.map((s) => `Not yet live: ${s.path} (${s.reason})`),
+];
 
 export const saveLabel = (n: number): string => `Save (${n})`;
 

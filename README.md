@@ -89,7 +89,7 @@ Style order: `?style=` → the page's `style:` → `paper.md` → `broadsheet`. 
 
 Pages are edited in place, in the browser. Editing is off until you sign in.
 
-**Sign in.** The "Sign in" link goes to `VITE_SIGNIN_URL` (default `/api/dev-login`, which only exists with `DEV_AUTH=1`; see local dev). The sign-in service returns a JWT; the page keeps it for the tab and sends it as `Authorization: Bearer`. After sign-in, **Edit** appears at the foot; it switches on panel controls, a layout toolbar, **Save** and **Publish**.
+**Sign in.** The "Sign in" link goes to `VITE_SIGNIN_URL` (default `/api/dev-login`, which only exists with `DEV_AUTH=1`; see local dev). In local dev use the page's Sign in link (or open `/api/dev-login?return=/`). The sign-in service returns a JWT; the page keeps it for the tab and sends it as `Authorization: Bearer`. After sign-in, **Edit** appears at the foot; it switches on panel controls, a layout toolbar, **Save** and **Publish**.
 
 **Roles.** Rights come from lines in a file's top block, matched against the user's claims (`name:value`; a comma list matches if any entry does):
 
@@ -123,15 +123,15 @@ can-edit: category:carnival, role:editor
 
 **Photos.** Paste, drop or upload a photo into a panel. Uploads accept jpg, png and webp up to 2 MB and land in the page folder's `images/`; photos are shrunk to 1600 px on the long side first.
 
-**Publish.** Editing saves to the content repo's `main` branch; the live site reads the `live` branch. **Publish** copies the current page from `main` to `live`, along with the images, included pages and continued pages it uses. It copies at most 12 files per page and also carries existing gif and svg images. Files it leaves out are listed as "Not yet live" with the reason (for example no rights, or missing). Publish is enabled only after everything is saved.
+**Publish.** Editing saves to the content repo's `main` branch; the live site reads the `live` branch. **Publish** copies the current page from `main` to `live`, along with the images, included pages and continued pages it uses. It copies at most 12 files per page (a page referencing more gets "too many files to publish") and also carries existing gif and svg images. Files it leaves out are listed as "Not yet live" with the reason (for example no rights, or missing). Publish is enabled only after everything is saved.
 
 ### Local dev
 
 ```sh
-DEV_AUTH=1 bun run dev      # Vite dev server with the API inside it; DEV_AUTH=1 enables /api/dev-login
+bun run dev      # Vite dev server with the API inside it; dev sign-in is on
 ```
 
-Sign in at `/api/dev-login` (admin, editor, or a category). Saves write straight into `public/content/` (or `CONTENT_DIR`). Publish is a dry run: it lists what would be published and changes nothing.
+Use the page's Sign in link (or open `/api/dev-login?return=/`) and pick admin, editor, or a category. Saves write straight into `public/content/` (or `CONTENT_DIR`). Publish is a dry run: it lists what would be published and changes nothing.
 
 ### Deployment
 
