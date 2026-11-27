@@ -40,8 +40,5 @@ headline: [Prices at the close]
 | [Item one] | [0.00] |
 | [Item two] | [0.00] |
 | [Item three] | [0.00] |
---- include
-src: /testing
----
 
 
