@@ -1,0 +1,59 @@
+import { parseFile, type Block } from './parse.ts';
+
+export interface DocBlock { raw: string | null; block: Block }
+export interface Doc { head: string; blocks: DocBlock[] }
+
+const BLOCK = /^---\s+(\S+)\s*$/;
+const bare = (l: string) => l.replace(/^﻿/, '').trimEnd();
+
+export function readDoc(text: string): Doc {
+  const lines = text.split(/(?<=\n)/);
+  let i = 0;
+  if (lines[0] !== undefined && bare(lines[0]) === '---') {
+    for (i = 1; i < lines.length && bare(lines[i]!) !== '---'; i++);
+    i = Math.min(i + 1, lines.length);
+  }
+  const chunks: string[][] = [[]];
+  for (; i < lines.length; i++) {
+    if (BLOCK.test(bare(lines[i]!))) chunks.push([]);
+    chunks.at(-1)!.push(lines[i]!);
+  }
+  // chunks[0] is the lead: blank -> stays in head, prose -> block 0
+  const lead = chunks.shift()!.join('');
+  const hasLead = lead.trim() !== '';
+  const head = text.slice(0, text.length - lead.length - chunks.reduce((n, c) => n + c.join('').length, 0)) + (hasLead ? '' : lead);
+  if (hasLead) chunks.unshift(lead.split(/(?<=\n)/));
+  const blocks = chunks.map((c, k): DocBlock => {
+    const raw = c.join('');
+    // a prose lead is parsed behind a newline so a bare `---` first line is not read as a top block
+    const [block] = parseFile(hasLead && k === 0 ? '\n' + raw.replace(/^﻿/, '') : raw).blocks;
+    return { raw, block: block! };
+  });
+  return { head, blocks };
+}
+
+export const writeDoc = (d: Doc): string =>
+  d.head + d.blocks.map((b) => b.raw ?? serialiseBlock(b.block)).join('');
+
+export const serialiseBlock = (b: Block): string =>
+  `--- ${b.type}\n` + Object.entries(b.meta).map(([k, v]) => `${k}: ${v}\n`).join('') + `---\n${b.body}\n\n`;
+
+export function setHeadKey(head: string, key: string, value: string | null): string {
+  const lines = head.split(/(?<=\n)/);
+  if (lines[0] === undefined || bare(lines[0]) !== '---') {
+    return value === null ? head : `---\n${key}: ${value}\n---\n\n` + head;
+  }
+  let end = 1;
+  while (end < lines.length && bare(lines[end]!) !== '---') end++;
+  const at = lines.findIndex((l, k) => k > 0 && k < end && l.startsWith(`${key}:`));
+  const eol = /\r\n$/.test(lines[0]) ? '\r\n' : '\n';
+  const line = value === null ? [] : [`${key}: ${value}${eol}`];
+  if (at >= 0) lines.splice(at, 1, ...line);
+  else lines.splice(end, 0, ...line);
+  return lines.join('');
+}
+
+export function editBlock(doc: Doc, i: number, b: Block): Doc {
+  if (JSON.stringify(doc.blocks[i]!.block) === JSON.stringify(b)) return doc;
+  return { ...doc, blocks: doc.blocks.map((d, k) => (k === i ? { raw: null, block: b } : d)) };
+}
