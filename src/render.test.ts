@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { LoadedPage, ResolvedBlock } from './load.ts';
 import { renderMarkdown, safeUrl, esc } from './markdown.ts';
-import { renderPage, slug } from './render.ts';
+import { renderPage, shellHtml, slug } from './render.ts';
 
 const file = { source: 'main', path: 'news/index.md' };
 const blk = (type: string, meta: Record<string, string>, body = '', extra: Partial<ResolvedBlock> = {}): ResolvedBlock => ({ type, meta, body, file, index: 0, ...extra });
@@ -125,4 +125,10 @@ test('DISPLAY_VALUES: every listed value renders as an attribute, others do not'
   assert.deepEqual(DISPLAY_VALUES.fit, ['grow', 'clip']);
   assert.ok(DISPLAY_VALUES['image-pos']!.includes('wrap-left') && DISPLAY_VALUES['image-pos']!.includes('full'));
   assert.deepEqual(DISPLAY_VALUES.columns, ['1', '2', '3']);
+});
+
+test('shellHtml (what show() renders) carries edit attributes only in edit mode', () => {
+  const p = page([blk('story', { headline: 'H' }, 'a')]);
+  assert.ok(shellHtml(p, { edit: true }).includes('data-file'));
+  assert.ok(!shellHtml(p).includes('data-file'));
 });

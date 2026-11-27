@@ -123,3 +123,6 @@ export function renderPanel(b: ResolvedBlock, placement: Placement, page: Loaded
   if (isInclude && b.meta.fit === 'clip') inner += clipActions(b, { page, placement, href });
   return `<news-story${id ? ` id="${esc(id)}"` : ''}${b.type === 'story' || isInclude ? displayAttrs(b.meta) : ''} size="${placement.size}" span="${placement.span}" rows="${placement.rows}" data-type="${esc(b.type)}"${edit ? edAttrs(b.file, b.index) : ''}>${inner}</news-story>`;
 }
+
+/** The HTML app.ts's show() puts in the shell; its `opts` pass-through is what makes edit mode's panels editable. */
+export const shellHtml = (page: LoadedPage, opts: { edit?: boolean } = {}): string => renderPage(page, { edit: !!opts.edit });

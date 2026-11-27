@@ -2,7 +2,7 @@
 import type { NewspaperShell } from './newspaper-shell.ts';
 import { loadPage, type LoadedPage } from './load.ts';
 import { signInHref, takeToken } from './edit/session.ts';
-import { renderPage } from './render.ts';
+import { shellHtml } from './render.ts';
 import { createSource } from './sources.ts';
 
 const shell = document.querySelector<NewspaperShell>('newspaper-shell')!;
@@ -52,7 +52,7 @@ function show(page: LoadedPage, opts: { edit?: boolean } = {}) {
     shell.append(a);
   }
   // renderPage escapes all content and metadata
-  shell.insertAdjacentHTML('beforeend', renderPage(page));
+  shell.insertAdjacentHTML('beforeend', shellHtml(page, opts));
   if (opts.edit) return;
   const target = location.hash.length > 1 ? shell.querySelector(`news-story[id="${CSS.escape(decodeURIComponent(location.hash.slice(1)))}"]`) : null;
   if (target) setExpanded(target, true);
