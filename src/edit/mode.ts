@@ -55,11 +55,16 @@ export const includeSrc = (input: string): string | null => {
 
 let st: { api: Api; session: EditSession; show: Show; url: URL; page: LoadedPage | null; editing: boolean; rights: Map<string, Rights> } | null = null;
 let hooks: PanelHook[] = [];
+let flushers: (() => Promise<void>)[] = [];
 let ui: { bar: HTMLElement; err: HTMLElement; save: HTMLButtonElement; publish: HTMLButtonElement; toggle: HTMLButtonElement; extra: HTMLElement } | null = null;
 
 export const session = (): EditSession => { if (!st) throw new Error('edit mode not started'); return st.session; };
 export const currentPage = (): LoadedPage | null => st?.page ?? null;
 export const onPanels = (fn: PanelHook): void => void hooks.push(fn);
+export const api = (): Api => { if (!st) throw new Error('edit mode not started'); return st.api; };
+/** Runs `fn` (e.g. closing an open panel editor) before any layout change, save or mode switch. */
+export const beforeChange = (fn: () => Promise<void>): void => void flushers.push(fn);
+const flush = async () => { for (const f of flushers) await f(); };
 
 const shellEl = () => document.querySelector('newspaper-shell')!;
 const el = <K extends keyof HTMLElementTagNameMap>(tag: K, props: Partial<HTMLElementTagNameMap[K]> = {}, ...kids: (Node | string)[]): HTMLElementTagNameMap[K] => {
@@ -106,6 +111,8 @@ async function decorate(): Promise<void> {
       const ctl = el('span', { className: 'ed-ctl' });
       if (n.tagName === 'NEWS-STORY') n.append(ctl);
       else n.prepend(ctl);
+      // the panel editor (and Milkdown) loads on first use
+      ctl.append(el('button', { type: 'button', textContent: '✎', title: 'Edit this panel', onclick: () => void import('./panel.ts').then((m) => m.openPanel(n)).catch(fail) }));
       for (const h of hooks) h(n, file, index, r);
     }
   }
@@ -115,8 +122,12 @@ async function decorate(): Promise<void> {
 }
 
 const withDoc = (fn: (d: Doc) => Doc) => async () => {
-  const path = st!.page!.file!.path;
-  try { st!.session.update(path, fn(await st!.session.doc(path))); await rerender(); } catch (e) { fail(e); }
+  try {
+    await flush();
+    const path = st!.page!.file!.path;
+    st!.session.update(path, fn(await st!.session.doc(path)));
+    await rerender();
+  } catch (e) { fail(e); }
 };
 
 function layoutControls(n: HTMLElement, i: number, k: number, count: number) {
@@ -167,6 +178,7 @@ function renderExtra(r: Rights | undefined) {
 
 async function setEditing(on: boolean) {
   const s = st!;
+  try { await flush(); } catch (e) { return fail(e); }
   s.editing = on;
   ui!.toggle.setAttribute('aria-pressed', String(on));
   ui!.bar.classList.toggle('on', on);
@@ -181,7 +193,7 @@ export async function startEditMode(o: { token: string; show: Show; url: URL }):
   const toggle = el('button', { type: 'button', textContent: '✎ Edit', onclick: () => void setEditing(!st!.editing) });
   const save = el('button', { type: 'button', className: 'ed-only', textContent: saveLabel(0), disabled: true, onclick: async () => {
     ui!.err.textContent = '';
-    try { await st!.session.save(); } catch (e) { fail(e); }
+    try { await flush(); await st!.session.save(); } catch (e) { fail(e); }
     refreshSave();
   } });
   const publish = el('button', { type: 'button', className: 'ed-only', textContent: 'Publish', title: 'Publish this page' });

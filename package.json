@@ -12,6 +12,7 @@
     "test": "bun test src/ server/"
   },
   "dependencies": {
+    "@milkdown/kit": "^7.23.0",
     "jose": "^6.2.18",
     "lit": "^3.3.3",
     "marked": "^18.3.0"

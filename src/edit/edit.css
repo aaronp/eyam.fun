@@ -7,3 +7,20 @@ news-story.editable { outline: 1px dashed #06c; outline-offset: 2px; }
 .ed-ctl { position: absolute; top: 2px; right: 2px; z-index: 10; display: flex; gap: 2px; background: #fffe; padding: 1px 2px; border-radius: 3px; font: 13px system-ui, sans-serif; }
 .ed-ctl button { font: inherit; cursor: pointer; padding: 0 4px; }
 .ed-pop { position: absolute; top: 24px; right: 2px; z-index: 11; display: grid; grid-template-columns: auto auto; gap: 4px 8px; padding: 8px; background: #fff; color: #111; border: 1px solid #888; border-radius: 4px; box-shadow: 0 2px 8px #0004; font: 12px system-ui, sans-serif; }
+/* panel editor */
+.ed-open { outline: 2px solid #06c; outline-offset: 2px; }
+.ed-open [contenteditable] { outline: 1px dotted #06c8; min-width: 2em; }
+.ed-open [contenteditable]:empty::before { content: attr(data-ph); opacity: .4; font-style: italic; }
+.ed-tools { display: flex; flex-wrap: wrap; gap: 3px; align-items: center; padding: 3px; background: #f4f4f4; color: #111; border: 1px solid #ccc; border-radius: 3px; font: 12px system-ui, sans-serif; }
+.ed-tools button, .ed-tools select { font: inherit; cursor: pointer; padding: 1px 5px; }
+.ed-msg { color: #a00; }
+.ed-badge { padding: 1px 6px; border-radius: 8px; background: #2a7; color: #fff; }
+.ed-badge.over { background: #c30; }
+.ed-body { position: relative; }
+.ed-body .ProseMirror { outline: none; white-space: pre-wrap; word-wrap: break-word; min-height: 3em; }
+.ed-clipline { position: absolute; top: 0; left: -3px; right: -3px; border: 1px dashed #c30; pointer-events: none; }
+.ed-preview { position: absolute; left: -99999px; top: 0; visibility: hidden; }
+.ed-preview iframe { display: block; border: 0; background: #fff; }
+.ed-max, .ed-split { position: fixed; inset: 0; z-index: 900; overflow: auto; box-sizing: border-box; padding: 16px; background: var(--paper, #fff); }
+.ed-split { right: 50%; }
+.ed-split > .ed-preview { position: fixed; left: 50%; right: 0; top: 0; bottom: 0; visibility: visible; overflow: auto; padding: 8px; background: #ddd; font: 12px system-ui, sans-serif; }
