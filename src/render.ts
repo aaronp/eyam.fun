@@ -1,6 +1,6 @@
 import type { LoadedPage, ResolvedBlock } from './load.ts';
 import { placements, type Placement } from './layout.ts';
-import { esc, renderMarkdown, safeUrl } from './markdown.ts';
+import { esc, renderMarkdown, safeImageUrl, safeUrl } from './markdown.ts';
 import { withParams } from './routes.ts';
 
 export interface RenderCtx { page: LoadedPage; placement: Placement; href: (path: string) => string; id?: string }
@@ -26,7 +26,7 @@ const displayAttrs = (meta: Record<string, string>) =>
 function story(b: ResolvedBlock, ctx: RenderCtx): string {
   const { kicker, headline, summary, byline, image, alt, caption } = b.meta;
   const h = ctx.placement.size === 'lead' ? 'h2' : 'h3';
-  const src = image && safeUrl(local(image) ? ctx.page.asset(b.file, image) : image);
+  const src = image && safeImageUrl(local(image) ? ctx.page.asset(b.file, image) : image);
   const md = b.link ? (b.body.trim().split(/\n\s*\n/)[0] ?? '') : b.body;
   const html = renderMarkdown(md, (p) => ctx.page.asset(b.file, p), ctx.href);
   return [

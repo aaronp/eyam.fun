@@ -135,6 +135,12 @@ bun run dev      # Vite dev server with the API inside it; dev sign-in is on
 
 Use the page's Sign in link (or open `/api/dev-login?return=/`) and pick admin, editor, or a category. Saves write straight into `public/content/` (or `CONTENT_DIR`). Publish is a dry run: it lists what would be published and changes nothing.
 
+### Playground
+
+With `bun run dev` running, open `/playground.html` to try layouts, panels, photos, pages, sections and styles with no sign-in. It runs the real editor on in-memory copies of the sample pages: Save keeps changes in this browser tab (they survive a reload), **Show changes** lists each changed file's text so you can copy a design into real content, and **Reset** brings the sample back. Nothing is written to disk, and the playground is never built or deployed.
+
+The editor bar also has **Sections** (rename, reorder, add or remove menu entries; needs layout rights on the front page), **Page** (title, style and menu entry for the current page) and **+ Page** (create a page at a path, optionally adding it to the menu).
+
 ### Deployment
 
 The API is a Cloudflare Pages Function. Environment variables:

@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { LoadedPage, ResolvedBlock } from './load.ts';
-import { renderMarkdown, safeUrl, esc } from './markdown.ts';
+import { renderMarkdown, safeImageUrl, safeUrl, esc } from './markdown.ts';
 import { renderPage, shellHtml, slug } from './render.ts';
 
 const file = { source: 'main', path: 'news/index.md' };
@@ -131,4 +131,16 @@ test('shellHtml (what show() renders) carries edit attributes only in edit mode'
   const p = page([blk('story', { headline: 'H' }, 'a')]);
   assert.ok(shellHtml(p, { edit: true }).includes('data-file'));
   assert.ok(!shellHtml(p).includes('data-file'));
+});
+
+test('image sources may be raster data URLs; nothing else new gets through', () => {
+  const png = 'data:image/png;base64,iVBORw0KGgo=';
+  assert.equal(safeImageUrl(png), png);
+  assert.equal(safeImageUrl('data:image/jpeg;base64,/9j/4AAQ'), 'data:image/jpeg;base64,/9j/4AAQ');
+  for (const bad of ['data:image/svg+xml;base64,PHN2Zz4=', 'data:text/html;base64,PHNjcmlwdD4=', 'data:image/png,<x>', 'javascript:alert(1)'])
+    assert.equal(safeImageUrl(bad), '#', bad);
+  assert.equal(safeImageUrl('/content/a.jpg'), '/content/a.jpg');
+  assert.equal(safeUrl(png), '#', 'links stay strict');
+  const h = renderPage(page([blk('story', { headline: 'H', image: 'news/images/a.jpg' }, `![x](${png})`)], { asset: () => png }));
+  assert.equal(h.match(/src="data:image\/png;base64,iVBORw0KGgo="/g)?.length, 2);
 });

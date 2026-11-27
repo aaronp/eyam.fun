@@ -12,6 +12,10 @@ export function safeUrl(u: string): string {
   return SCHEME.test(probe) && !/^(https?|mailto):/i.test(probe) ? '#' : t;
 }
 
+/** For <img src> only: safeUrl, plus base64 raster data URLs (the playground's uploaded photos). SVG stays out. */
+export const safeImageUrl = (u: string): string =>
+  /^data:image\/(png|jpeg|webp|gif);base64,[A-Za-z0-9+/=]+$/.test(u) ? u : safeUrl(u);
+
 export function renderMarkdown(md: string, image: (p: string) => string, link: (href: string) => string = (h) => h): string {
   const m = new Marked({
     renderer: {
@@ -26,7 +30,7 @@ export function renderMarkdown(md: string, image: (p: string) => string, link: (
   m.use({
     walkTokens(t) {
       if (t.type === 'link') t.href = link(safeUrl(t.href));
-      else if (t.type === 'image') t.href = safeUrl(t.href.startsWith('/') || !SCHEME.test(t.href) ? image(t.href) : t.href);
+      else if (t.type === 'image') t.href = safeImageUrl(t.href.startsWith('/') || !SCHEME.test(t.href) ? image(t.href) : t.href);
     },
   });
   return m.parse(md, { async: false });
