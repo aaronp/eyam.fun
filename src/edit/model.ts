@@ -54,8 +54,9 @@ export class EditSession {
     e.text = writeDoc(doc);
   }
 
-  create(path: string, text: string): void {
-    const e = { orig: null, sha: null, text, made: text };
+  /** A new file. `keep` (+ Page) saves it as is; otherwise ("New page…") an untouched stub saves only while linked. */
+  create(path: string, text: string, opts: { keep?: boolean } = {}): void {
+    const e: Entry = { orig: null, sha: null, text, ...(opts.keep ? {} : { made: text }) };
     this.entries.set(path, e);
     this.loads.set(path, Promise.resolve(e));
   }

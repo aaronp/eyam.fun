@@ -85,6 +85,14 @@ const openEdits: (() => boolean)[] = [];
 export const onOpenEdits = (fn: () => boolean): void => void openEdits.push(fn);
 const unsaved = () => !!st?.session.dirty().length || openEdits.some((f) => f());
 const flush = async () => { for (const f of flushers) await f(); };
+/** Commits an open panel editor (as before a layout change); dialogs call it before reading the session. */
+export const flushOpen = (): Promise<void> => flush();
+type ToolbarHook = (extra: HTMLElement, r: { page?: Rights; root?: Rights }) => void;
+const toolbars: ToolbarHook[] = [];
+/** Adds controls to the edit toolbar after each render, given the page's and the front page's rights. */
+export const onToolbar = (fn: ToolbarHook): void => void toolbars.push(fn);
+/** Main content as edit mode sees it: head, plus unsaved edits. */
+export const contentSource = (): ContentSource => { if (!st) throw new Error('edit mode not started'); return st.session.source(st.source); };
 
 const shellEl = () => document.querySelector('newspaper-shell')!;
 export const el = <K extends keyof HTMLElementTagNameMap>(tag: K, props: Partial<HTMLElementTagNameMap[K]> = {}, ...kids: (Node | string)[]): HTMLElementTagNameMap[K] => {
@@ -144,13 +152,13 @@ async function decorate(): Promise<void> {
   const s = st!, page = s.page!;
   const shell = shellEl();
   const nodes = [...shell.querySelectorAll<HTMLElement>('[data-file]')];
-  const files = new Set(nodes.map((n) => n.dataset.file!).concat(page.file ? [`main:${page.file.path}`] : []));
+  const files = new Set(nodes.map((n) => n.dataset.file!).concat(page.file ? [`main:${page.file.path}`] : [], ['main:index.md']));
   await Promise.all([...files].filter((f) => f.startsWith('main:') && !s.rights.has(f.slice(5))).map(async (f) => {
     try { const me = await s.api.me(f.slice(5)); s.rights.set(f.slice(5), me.rights ?? { layout: false, edit: false }); }
     catch (e) { fail(e); } // not cached: retried on the next render
   }));
   const pageRights = page.file ? s.rights.get(page.file.path) : undefined;
-  renderExtra(pageRights);
+  renderExtra(pageRights, s.rights.get('index.md'));
   const top = nodes.filter((n) => n.tagName === 'NEWS-STORY');
   for (const n of nodes) {
     const file = n.dataset.file!, index = Number(n.dataset.block);
@@ -208,9 +216,10 @@ async function togglePop(n: HTMLElement, i: number) {
   n.append(pop);
 }
 
-function renderExtra(r: Rights | undefined) {
+function renderExtra(r: Rights | undefined, root: Rights | undefined) {
   const x = ui!.extra;
   x.replaceChildren();
+  for (const h of toolbars) h(x, { page: r, root });
   if (!r?.layout) return;
   const page = st!.page!;
   const sel: HTMLSelectElement = el('select', { title: 'Layout preset', onchange: withDoc((d) => setPreset(d, sel.value || null)) },
@@ -222,7 +231,7 @@ function renderExtra(r: Rights | undefined) {
     if (src) void withDoc((d) => insert(d, d.blocks.length, { type: 'include', meta: { src }, body: '' }))();
     else fail(new Error('Not a valid path'));
   } });
-  x.append(sel, addStory, addInclude);
+  x.prepend(sel, addStory, addInclude);
 }
 
 async function setEditing(on: boolean) {
@@ -265,6 +274,7 @@ export async function startEditMode(o: {
   document.body.append(bar);
   addEventListener('beforeunload', guard);
   addEventListener('popstate', () => void go(st!.address.fromAddress(location), false));
+  try { (await import('./pages.ts')).install(); } catch (e) { console.error(e); }
   if (o.editing) await setEditing(true);
 }
 

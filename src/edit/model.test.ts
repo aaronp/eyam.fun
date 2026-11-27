@@ -166,3 +166,9 @@ test('setPageSetting', () => {
   assert.equal(writeDoc(d), '---\ntitle: T\nstyle: tabloid\n---\nx\n');
   assert.equal(writeDoc(setPageSetting(d, 'style', null)), '---\ntitle: T\n---\nx\n');
 });
+
+test('a page created on purpose (keep) is saved even when nothing links to it', async () => {
+  const s = new EditSession(fakeApi({ 'index.md': TEXT }).api);
+  s.create('bus-shelter.md', newPageText('Bus shelter'), { keep: true });
+  assert.deepEqual(s.dirty(), ['bus-shelter.md']);
+});
