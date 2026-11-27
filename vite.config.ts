@@ -1,4 +1,36 @@
-import { defineConfig } from 'vite';
+import { defineConfig, type Plugin } from 'vite';
+import { handle } from './server/api.ts';
+import { localStore } from './server/store.ts';
+
+// Dev only: serve /api from the same handlers as the Pages Function, over the local content folder.
+function devApi(): Plugin {
+  return {
+    name: 'dev-api',
+    configureServer(server) {
+      const store = localStore(process.env.CONTENT_DIR ?? 'public/content');
+      const env = { DEV_AUTH: '1', LOCAL: '1', ADMIN_CLAIM: 'role:admin' };
+      server.middlewares.use('/api', async (req, res) => {
+        try {
+          const chunks: Buffer[] = [];
+          for await (const c of req) chunks.push(c as Buffer);
+          const headers = new Headers();
+          for (const [k, v] of Object.entries(req.headers)) if (v !== undefined) headers.set(k, Array.isArray(v) ? v.join(', ') : v);
+          const hasBody = req.method !== 'GET' && req.method !== 'HEAD';
+          // connect strips the mount prefix from req.url; originalUrl keeps /api
+          const url = `http://${req.headers.host ?? 'localhost'}${(req as { originalUrl?: string }).originalUrl ?? req.url}`;
+          const r = await handle(new Request(url, { method: req.method, headers, body: hasBody ? Buffer.concat(chunks) : undefined }), env, store);
+          res.statusCode = r.status;
+          r.headers.forEach((v, k) => res.setHeader(k, v));
+          res.end(Buffer.from(await r.arrayBuffer()));
+        } catch (e) {
+          console.error(e);
+          if (!res.headersSent) res.statusCode = 500, res.setHeader('content-type', 'application/json');
+          res.end(JSON.stringify({ error: 'server error' }));
+        }
+      });
+    },
+  };
+}
 
 // Root index.html is the one page; public/ (css/, content/) is copied into dist/ as-is.
-export default defineConfig({ base: '/', build: { outDir: 'dist', emptyOutDir: true } });
+export default defineConfig({ base: '/', build: { outDir: 'dist', emptyOutDir: true }, plugins: [devApi()] });

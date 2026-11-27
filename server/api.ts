@@ -1,0 +1,175 @@
+// The write API. Everything here is a trust boundary: paths, bodies and rights are re-checked
+// from the stored files at the default-branch head, never from what the client sends.
+import { parseFile } from '../src/parse.ts';
+import { canCreate, classify, rightsFor, type ReadMeta } from '../src/permissions.ts';
+import { normalizePath } from '../src/routes.ts';
+import { devRoutes, verify, type Env } from './auth.ts';
+import { blobSha, StoreConflict, text, type Store } from './store.ts';
+
+const MAX_FILE = 256 * 1024;
+const MAX_FILES = 20;
+// JSON escaping can roughly double text with many newlines/quotes; cap before parsing.
+const MAX_SAVE_BODY = MAX_FILES * MAX_FILE * 2 + 64 * 1024;
+const MAX_IMAGE = 2 * 1024 * 1024;
+const IMAGE_TYPES: Record<string, string> = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp' };
+const SLUG = /^[a-z0-9-]{1,60}$/;
+
+type Need = 'layout' | 'edit';
+const json = (body: unknown, status = 200) => Response.json(body, { status });
+const fail = (status: number, error: string, extra: { path?: string; need?: Need } = {}) => json({ error, ...extra }, status);
+class TooLarge extends Error {}
+
+/** Normalised content path (no leading '/') or null. md: `*.md`; image: `…/images/<name>.(jpg|png|webp)`. */
+export function checkPath(p: string, kind: 'md' | 'image'): string | null {
+  const n = normalizePath(p)?.slice(1);
+  if (!n) return null;
+  const segs = n.split('/');
+  // no control chars (normalizePath lets \x7f through), no dot-files/dirs (.git, .github)
+  if (segs.some((s) => /[\x00-\x1f\x7f]/.test(s) || s.startsWith('.'))) return null;
+  if (kind === 'md') return /\.md$/.test(n) ? n : null;
+  return segs.at(-2) === 'images' && /\.(jpg|png|webp)$/.test(n) ? n : null;
+}
+
+/** Reads the body, refusing (TooLarge) past `max` bytes by Content-Length or by actual bytes. */
+async function readCapped(req: Request, max: number): Promise<Uint8Array> {
+  if (Number(req.headers.get('content-length') ?? 0) > max) throw new TooLarge();
+  if (!req.body) return new Uint8Array(0);
+  const parts: Uint8Array[] = [];
+  let size = 0;
+  const reader = req.body.getReader();
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    size += value.length;
+    if (size > max) {
+      await reader.cancel();
+      throw new TooLarge();
+    }
+    parts.push(value);
+  }
+  const out = new Uint8Array(size);
+  let at = 0;
+  for (const p of parts) out.set(p, at), (at += p.length);
+  return out;
+}
+
+const metaReader = (store: Store): ReadMeta => async (p) => {
+  const s = await store.read(p);
+  return s ? parseFile(text(s)).meta : null;
+};
+
+export async function handle(req: Request, env: Env, store: Store): Promise<Response> {
+  try {
+    const dev = await devRoutes(req, env);
+    if (dev) return dev;
+    const url = new URL(req.url);
+    const route = ROUTES[`${req.method} ${url.pathname}`];
+    if (!route) return fail(404, 'not found'); // before auth, so dev routes are 404 without DEV_AUTH
+    const user = await verify(req, env);
+    if (!user) return fail(401, 'sign in required');
+    return await route({ req, url, env, store, user, readMeta: metaReader(store) });
+  } catch (e) {
+    if (e instanceof TooLarge) return fail(413, 'too large');
+    if (e instanceof StoreConflict) return fail(409, 'changed since you opened it');
+    console.error(e);
+    return fail(500, 'server error');
+  }
+}
+
+interface Ctx {
+  req: Request; url: URL; env: Env; store: Store;
+  user: { sub: string; claims: Set<string> }; readMeta: ReadMeta;
+}
+
+async function me({ url, env, user, readMeta }: Ctx) {
+  const out = { sub: user.sub, claims: [...user.claims] };
+  const raw = url.searchParams.get('path');
+  if (raw === null) return json(out);
+  const path = checkPath(raw, 'md');
+  if (!path) return fail(400, 'bad path', { path: raw });
+  return json({
+    ...out,
+    rights: await rightsFor(path, user.claims, readMeta, env.ADMIN_CLAIM),
+    canCreate: await canCreate(path, user.claims, readMeta, env.ADMIN_CLAIM),
+  });
+}
+
+async function file({ url, store }: Ctx) {
+  const raw = url.searchParams.get('path') ?? '';
+  const path = checkPath(raw, 'md');
+  if (!path) return fail(400, 'bad path', { path: raw });
+  const s = await store.read(path);
+  return s ? json({ text: text(s), sha: s.sha }) : fail(404, 'not found', { path });
+}
+
+async function save({ req, env, store, user, readMeta }: Ctx) {
+  let body: unknown;
+  try {
+    body = JSON.parse(new TextDecoder('utf-8', { fatal: true }).decode(await readCapped(req, MAX_SAVE_BODY)));
+  } catch (e) {
+    if (e instanceof TooLarge) throw e;
+    return fail(400, 'bad json');
+  }
+  const list = (body as { files?: unknown } | null)?.files;
+  if (!Array.isArray(list) || list.length === 0 || list.length > MAX_FILES) return fail(400, `files must be a list of 1–${MAX_FILES}`);
+
+  const files: { path: string; text: string; bytes: Uint8Array; baseSha: string | null }[] = [];
+  for (const f of list as unknown[]) {
+    const { path: raw, text: t, baseSha } = (f ?? {}) as Record<string, unknown>;
+    if (typeof raw !== 'string' || typeof t !== 'string' || !(typeof baseSha === 'string' || baseSha === null)) return fail(400, 'bad file entry');
+    const path = checkPath(raw, 'md');
+    if (!path) return fail(400, 'bad path', { path: raw });
+    if (files.some((x) => x.path === path)) return fail(400, 'duplicate path', { path });
+    const bytes = new TextEncoder().encode(t);
+    if (bytes.length > MAX_FILE) return fail(400, 'file over 256 KB', { path });
+    files.push({ path, text: t, bytes, baseSha });
+  }
+
+  // Check every file before committing any.
+  for (const f of files) {
+    const stored = await store.read(f.path);
+    if ((stored?.sha ?? null) !== f.baseSha) return fail(409, 'changed since you opened it', { path: f.path });
+    if (!stored) {
+      if (!(await canCreate(f.path, user.claims, readMeta, env.ADMIN_CLAIM))) return fail(403, 'cannot create here', { path: f.path, need: 'layout' });
+      continue;
+    }
+    const c = classify(text(stored), f.text);
+    const r = await rightsFor(f.path, user.claims, readMeta, env.ADMIN_CLAIM);
+    if (c.layout && !r.layout) return fail(403, 'layout change not allowed', { path: f.path, need: 'layout' });
+    if (!r.edit) return fail(403, 'edit not allowed', { path: f.path, need: 'edit' });
+  }
+
+  // ponytail: read-then-commit window; a write landing between the sha check and commit is overwritten.
+  // Closing it needs the store to commit against the tree it checked (compare blob shas in commit).
+  const commit = await store.commit(files.map(({ path, bytes }) => ({ path, bytes })), `Edit ${files.map((f) => f.path).join(', ')} (${user.sub})`);
+  return json({ commit, files: await Promise.all(files.map(async (f) => ({ path: f.path, sha: await blobSha(f.bytes) }))) });
+}
+
+async function upload({ req, url, env, store, user, readMeta }: Ctx) {
+  const rawPage = url.searchParams.get('page') ?? '';
+  const page = checkPath(rawPage, 'md');
+  if (!page) return fail(400, 'bad page', { path: rawPage });
+  const slug = url.searchParams.get('slug') ?? '';
+  if (!SLUG.test(slug)) return fail(400, 'bad slug');
+  const ext = IMAGE_TYPES[(req.headers.get('content-type') ?? '').split(';')[0]!.trim().toLowerCase()];
+  if (!ext) return fail(415, 'jpeg, png or webp only');
+  if (!(await rightsFor(page, user.claims, readMeta, env.ADMIN_CLAIM)).edit) return fail(403, 'edit not allowed', { path: page, need: 'edit' });
+
+  const bytes = await readCapped(req, MAX_IMAGE);
+  if (bytes.length === 0) return fail(400, 'empty body');
+
+  const dir = [...page.split('/').slice(0, -1), 'images'].join('/');
+  // ponytail: first free n by probing; two concurrent uploads of one slug can pick the same name.
+  for (let n = 1; n <= 1000; n++) {
+    const path = checkPath(`${dir}/${slug}-${n}.${ext}`, 'image');
+    if (!path || path.split('/').slice(0, -1).join('/') !== dir) return fail(400, 'bad image path');
+    if (await store.read(path)) continue;
+    await store.commit([{ path, bytes }], `Upload ${path} (${user.sub})`);
+    return json({ path });
+  }
+  return fail(409, 'too many images with this name');
+}
+
+const ROUTES: Record<string, (c: Ctx) => Promise<Response>> = {
+  'GET /api/me': me, 'GET /api/file': file, 'POST /api/save': save, 'POST /api/upload': upload,
+};

@@ -1,0 +1,203 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { checkPath, handle } from './api.ts';
+import { devRoutes, type Env } from './auth.ts';
+import { blobSha, StoreConflict, type Store } from './store.ts';
+
+const env: Env = { DEV_AUTH: '1', ADMIN_CLAIM: 'role:admin' };
+const enc = (s: string) => new TextEncoder().encode(s);
+const DAY = '---\ntitle: Day\n---\n--- story\nheadline: H\n---\nbody\n';
+
+function memStore(init: Record<string, string> = {}) {
+  const files = new Map<string, Uint8Array>(Object.entries(init).map(([k, v]) => [k, enc(v)]));
+  const commits: { files: { path: string; bytes: Uint8Array }[]; message: string }[] = [];
+  let fail: Error | undefined;
+  const store: Store = {
+    local: false,
+    async read(p) {
+      const b = files.get(p);
+      return b ? { bytes: b, sha: await blobSha(b) } : null;
+    },
+    async commit(fs, message) {
+      if (fail) throw fail;
+      commits.push({ files: fs, message });
+      for (const f of fs) files.set(f.path, f.bytes);
+      return `c${commits.length}`;
+    },
+    async hasBranch() { return true; },
+  };
+  return { store, files, commits, failWith: (e: Error) => (fail = e) };
+}
+const fixture = () => memStore({
+  'index.md': '---\ncan-layout: role:editor\n---\n',
+  'carnival/index.md': '---\ncan-edit: category:carnival, role:x\n---\n',
+  'carnival/day.md': DAY,
+});
+
+const mint = async (as: string) =>
+  (await devRoutes(new Request(`http://x/api/dev-login?as=${as}&return=/`), env))!.headers.get('location')!.split('#token=')[1]!;
+const call = async (store: Store, as: string | null, path: string, init: RequestInit = {}) => {
+  const headers = new Headers(init.headers);
+  if (as) headers.set('authorization', `Bearer ${await mint(as)}`);
+  const res = await handle(new Request(`http://x${path}`, { ...init, headers }), env, store);
+  return { status: res.status, body: await res.json() as any };
+};
+const save = (store: Store, as: string, files: unknown) =>
+  call(store, as, '/api/save', { method: 'POST', body: JSON.stringify({ files }) });
+const sha = (s: string) => blobSha(enc(s));
+
+test('401 without token, 404 unknown, dev routes 404 without DEV_AUTH', async () => {
+  const { store } = fixture();
+  assert.equal((await call(store, null, '/api/me')).status, 401);
+  assert.equal((await call(store, null, '/api/save', { method: 'POST', body: '{}' })).status, 401);
+  assert.equal((await call(store, 'admin', '/api/nope')).status, 404);
+  for (const p of ['/api/dev-login?as=admin&return=/', '/api/dev-jwks'])
+    assert.equal((await handle(new Request(`http://x${p}`), {}, store)).status, 404);
+  assert.equal((await call(store, 'admin', '/api/save')).status, 404); // wrong method
+});
+
+test('me rights for admin and for category:carnival', async () => {
+  const { store } = fixture();
+  const a = await call(store, 'admin', '/api/me?path=carnival/day.md');
+  assert.equal(a.body.sub, 'dev-admin');
+  assert.ok(a.body.claims.includes('role:admin'));
+  assert.deepEqual(a.body.rights, { layout: true, edit: true });
+  assert.equal(a.body.canCreate, true);
+  const c = await call(store, 'category:carnival', '/api/me?path=carnival/day.md');
+  assert.deepEqual(c.body.rights, { layout: false, edit: true });
+  assert.equal(c.body.canCreate, false);
+  const bare = await call(store, 'category:carnival', '/api/me');
+  assert.equal(bare.status, 200);
+  assert.equal(bare.body.rights, undefined);
+});
+
+test('file returns text and sha, 404 when missing', async () => {
+  const { store } = fixture();
+  const r = await call(store, 'editor', '/api/file?path=carnival/day.md');
+  assert.deepEqual(r.body, { text: DAY, sha: await sha(DAY) });
+  assert.equal((await call(store, 'editor', '/api/file?path=carnival/none.md')).status, 404);
+});
+
+test('save happy path commits once with both files and returns new shas', async () => {
+  const m = fixture();
+  const day2 = DAY.replace('body', 'new body');
+  const idx2 = '---\ncan-layout: role:editor\ntitle: Home\n---\n';
+  const r = await save(m.store, 'editor', [
+    { path: 'carnival/day.md', text: day2, baseSha: await sha(DAY) },
+    { path: '/index.md', text: idx2, baseSha: await sha('---\ncan-layout: role:editor\n---\n') },
+  ]);
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  assert.equal(m.commits.length, 1);
+  assert.deepEqual(m.commits[0]!.files.map((f) => f.path), ['carnival/day.md', 'index.md']);
+  assert.equal(m.commits[0]!.message, 'Edit carnival/day.md, index.md (dev-editor)');
+  assert.deepEqual(r.body, { commit: 'c1', files: [{ path: 'carnival/day.md', sha: await sha(day2) }, { path: 'index.md', sha: await sha(idx2) }] });
+});
+
+test('save 409 on stale baseSha', async () => {
+  const m = fixture();
+  const r = await save(m.store, 'admin', [{ path: 'carnival/day.md', text: 'x', baseSha: await sha('old') }]);
+  assert.equal(r.status, 409);
+  assert.deepEqual(r.body, { error: 'changed since you opened it', path: 'carnival/day.md' });
+  assert.equal(m.commits.length, 0);
+  const n = await save(m.store, 'admin', [{ path: 'carnival/day.md', text: 'x', baseSha: null }]);
+  assert.equal(n.status, 409);
+  assert.equal(m.commits.length, 0);
+});
+
+test('creating a new file needs canCreate', async () => {
+  const m = fixture();
+  const f = [{ path: 'carnival/new.md', text: '---\ntitle: N\n---\n', baseSha: null }];
+  const c = await save(m.store, 'category:carnival', f);
+  assert.equal(c.status, 403);
+  assert.equal(c.body.need, 'layout');
+  assert.equal((await save(m.store, 'editor', f)).status, 200);
+  assert.equal(m.commits.length, 1);
+});
+
+test('content editor cannot escalate', async () => {
+  const m = fixture();
+  const base = await sha(DAY);
+  for (const text of [DAY.replace('headline: H', 'headline: H\nfit: clip'), DAY.replace('title: Day', 'title: Day\ncan-layout: category:carnival')]) {
+    const r = await save(m.store, 'category:carnival', [{ path: 'carnival/day.md', text, baseSha: base }]);
+    assert.equal(r.status, 403);
+    assert.equal(r.body.need, 'layout');
+  }
+  assert.equal(m.commits.length, 0);
+  const ok = await save(m.store, 'category:carnival', [{ path: 'carnival/day.md', text: DAY.replace('body', 'b2'), baseSha: base }]);
+  assert.equal(ok.status, 200);
+  const no = await save(m.store, 'editor', [{ path: 'carnival/day.md', text: 'y', baseSha: base }]);
+  assert.equal(no.status, 409); // base moved after the save above
+});
+
+test('no rights at all → 403 need edit', async () => {
+  const m = memStore({ 'a.md': DAY });
+  const r = await save(m.store, 'category:carnival', [{ path: 'a.md', text: DAY.replace('body', 'x'), baseSha: await sha(DAY) }]);
+  assert.equal(r.status, 403);
+  assert.equal(r.body.need, 'edit');
+});
+
+test('rejects bad paths', async () => {
+  const m = fixture();
+  for (const p of ['../x.md', '%2e%2e/x.md', 'a\\b.md', 'x.txt', 'a/.md', '', 'a/\x7f.md']) {
+    const r = await save(m.store, 'admin', [{ path: p, text: 'x', baseSha: null }]);
+    assert.equal(r.status, 400, p);
+    assert.equal((await call(m.store, 'admin', `/api/file?path=${encodeURIComponent(p)}`)).status, 400, p);
+  }
+  assert.equal(m.commits.length, 0);
+  assert.equal(checkPath('/abs.md', 'md'), 'abs.md');
+  assert.equal(checkPath('images/../../x.png', 'image'), null);
+  assert.equal(checkPath('a/images/x-1.png', 'image'), 'a/images/x-1.png');
+  assert.equal(checkPath('a/x.png', 'image'), null);
+  assert.equal(checkPath('x.md', 'image'), null);
+  assert.equal((await save(m.store, 'admin', [{ path: '/abs.md', text: 'x', baseSha: null }])).status, 200);
+});
+
+test('save body shape and size limits', async () => {
+  const m = fixture();
+  const one = { path: 'z.md', text: 'x', baseSha: null };
+  for (const files of [[], 'x', null, [{ ...one, text: 1 }], [{ ...one, baseSha: 2 }], [{ path: 'z.md', text: 'x' }], [one, { ...one, path: '/z.md' }], Array(21).fill(one)])
+    assert.equal((await save(m.store, 'admin', files)).status, 400, JSON.stringify(files).slice(0, 80));
+  assert.equal((await save(m.store, 'admin', [{ ...one, text: 'x'.repeat(256 * 1024 + 1) }])).status, 400);
+  assert.equal((await call(m.store, 'admin', '/api/save', { method: 'POST', body: 'not json' })).status, 400);
+  assert.equal((await call(m.store, 'admin', '/api/save', { method: 'POST', body: 'x'.repeat(11 * 1024 * 1024) })).status, 413);
+  assert.equal(m.commits.length, 0);
+});
+
+test('StoreConflict from commit → 409', async () => {
+  const m = fixture();
+  m.failWith(new StoreConflict('moved'));
+  const r = await save(m.store, 'admin', [{ path: 'carnival/day.md', text: 'x', baseSha: await sha(DAY) }]);
+  assert.equal(r.status, 409);
+  m.failWith(new Error('boom'));
+  const err = console.error;
+  console.error = () => {};
+  try { assert.equal((await save(m.store, 'admin', [{ path: 'carnival/day.md', text: 'x', baseSha: await sha(DAY) }])).status, 500); } finally { console.error = err; }
+});
+
+const upload = (store: Store, as: string, q: string, type = 'image/jpeg', body: BodyInit = new Uint8Array([1, 2, 3])) =>
+  call(store, as, `/api/upload?${q}`, { method: 'POST', headers: { 'content-type': type }, body });
+
+test('upload naming skips existing -1', async () => {
+  const m = fixture();
+  m.files.set('carnival/images/parade-1.jpg', new Uint8Array([9]));
+  const r = await upload(m.store, 'category:carnival', 'page=carnival/day.md&slug=parade');
+  assert.equal(r.status, 200, JSON.stringify(r.body));
+  assert.deepEqual(r.body, { path: 'carnival/images/parade-2.jpg' });
+  assert.deepEqual([...m.commits[0]!.files[0]!.bytes], [1, 2, 3]);
+  assert.equal(m.commits[0]!.message, 'Upload carnival/images/parade-2.jpg (dev-category:carnival)');
+  const root = await upload(m.store, 'admin', 'page=index.md&slug=x', 'image/png');
+  assert.deepEqual(root.body, { path: 'images/x-1.png' });
+});
+
+test('upload without can-edit → 403; bad input → 400/413/415', async () => {
+  const m = fixture();
+  const r = await upload(m.store, 'category:carnival', 'page=index.md&slug=x');
+  assert.equal(r.status, 403);
+  assert.equal(r.body.need, 'edit');
+  assert.equal((await upload(m.store, 'admin', 'page=index.md&slug=x', 'image/gif')).status, 415);
+  assert.equal((await upload(m.store, 'admin', 'page=index.md&slug=Bad_Slug')).status, 400);
+  assert.equal((await upload(m.store, 'admin', 'page=../index.md&slug=x')).status, 400);
+  assert.equal((await upload(m.store, 'admin', 'page=index.md&slug=x', 'image/jpeg', new Uint8Array(2 * 1024 * 1024 + 1))).status, 413);
+  assert.equal((await upload(m.store, 'admin', 'page=index.md&slug=x', 'image/jpeg', new Uint8Array(0))).status, 400);
+  assert.equal(m.commits.length, 0);
+});
