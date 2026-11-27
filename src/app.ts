@@ -30,12 +30,17 @@ try {
   }
   // renderPage escapes all content and metadata
   shell.insertAdjacentHTML('beforeend', renderPage(page));
+  const setExpanded = (st: Element, on: boolean) => {
+    st.toggleAttribute('expanded', on);
+    const btn = st.querySelector('.read-more');
+    if (btn) { btn.setAttribute('aria-expanded', String(on)); btn.textContent = on ? 'Show less' : 'Read more ⤢'; }
+  };
   shell.addEventListener('click', (e) => {
     const b = (e.target as Element).closest('.read-more');
-    if (b) b.closest('news-story')?.toggleAttribute('expanded');
+    if (b) setExpanded(b.closest('news-story')!, !b.closest('news-story')!.hasAttribute('expanded'));
   });
   const target = location.hash.length > 1 ? shell.querySelector(`news-story[id="${CSS.escape(decodeURIComponent(location.hash.slice(1)))}"]`) : null;
-  target?.setAttribute('expanded', '');
+  if (target) setExpanded(target, true);
   target?.scrollIntoView();
 } catch (e) {
   console.error(e);

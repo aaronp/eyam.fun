@@ -29,13 +29,14 @@ function story(b: ResolvedBlock, ctx: RenderCtx): string {
     summary && `<p slot="deck">${esc(summary)}</p>`,
     byline && `<span slot="byline">${esc(byline)}</span>`,
     src && `<figure slot="media"><img src="${esc(src)}" alt="${esc(alt ?? '')}">${caption ? `<figcaption>${esc(caption)}</figcaption>` : ''}</figure>`,
-    `<div slot="body">${html}${b.link ? `<a class="continued" href="${url(ctx.href(b.link.href))}">Continued on ${esc(b.link.label)} →</a>` : ''}${b.meta.fit === 'clip' ? clipActions(b, ctx) : ''}</div>`,
+    `<div slot="body">${html}${b.link ? `<a class="continued" href="${url(ctx.href(b.link.href))}">Continued on ${esc(b.link.label)} →</a>` : ''}</div>`,
+    b.meta.fit === 'clip' && clipActions(b, ctx),
   ].filter(Boolean).join('');
 }
 
 function clipActions(b: ResolvedBlock, ctx: RenderCtx): string {
   const open = b.link ? ctx.href(b.link.href) : ctx.href(ctx.page.path + (ctx.id ? '#' + ctx.id : ''));
-  return `<div class="clip-actions"><button type="button" class="read-more">Read more ⤢</button><a class="open" href="${url(open)}">Open ↗</a></div>`;
+  return `<div class="clip-actions"><button type="button" class="read-more" aria-expanded="false">Read more ⤢</button><a class="open" href="${url(open)}">Open ↗</a></div>`;
 }
 
 function teaser(b: ResolvedBlock, ctx: RenderCtx): string {

@@ -101,4 +101,5 @@ test('clip panel actions: Open goes to continued page, else anchor', () => {
   const a = renderPage(page([blk('story', { headline: 'H', fit: 'clip' }, 'a')]));
   assert.ok(a.includes('class="open" href="/news#h"'));
   assert.ok(!renderPage(page([blk('story', { headline: 'H' }, 'a')])).includes('read-more'));
+  assert.ok(a.includes('aria-expanded="false"') && /<\/div><div class="clip-actions">/.test(a));
 });
