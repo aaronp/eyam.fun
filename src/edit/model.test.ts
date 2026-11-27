@@ -1,0 +1,126 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { ApiError, createApi, type Api } from './api.ts';
+import { EditSession, insert, move, newPageText, remove, setDisplay, setPreset } from './model.ts';
+import { readDoc, writeDoc } from '../doc.ts';
+import { memorySource } from '../sources.ts';
+
+const TEXT = '---\ntitle: T\n---\n\n--- story\nheadline: A\n---\nOne\n\n--- story\nheadline: B\ncolumns: 2\n---\nTwo\n\n--- story\nheadline: C\n---\nThree\n\n';
+
+function fakeApi(files: Record<string, string>, opts: { saveFails?: number } = {}) {
+  const calls = { file: [] as string[], save: [] as unknown[] };
+  let n = 0;
+  const api = {
+    file: async (p: string) => {
+      calls.file.push(p);
+      if (!(p in files)) throw new ApiError(404, { error: 'not found' });
+      return { text: files[p]!, sha: `sha-${p}-${n}` };
+    },
+    save: async (list: { path: string; text: string; baseSha: string | null }[]) => {
+      calls.save.push(list);
+      if (opts.saveFails) throw new ApiError(409, { error: 'changed since you opened it', path: list[0]!.path });
+      n++;
+      for (const f of list) files[f.path] = f.text;
+      return { commit: 'c', files: list.map((f) => ({ path: f.path, sha: `sha-${f.path}-${n}` })) };
+    },
+  } as unknown as Api;
+  return { api, calls };
+}
+
+test('source serves unsaved edits, else api.file; 404 is null; tags go to base', async () => {
+  const { api, calls } = fakeApi({ 'a.md': TEXT });
+  const s = new EditSession(api);
+  const src = s.source(memorySource({ '@v1/a.md': 'tagged' }));
+  assert.equal(await src.get('a.md'), TEXT);
+  assert.equal(await src.get('nope.md'), null);
+  assert.equal(await src.get('a.md', 'v1'), 'tagged');
+  await src.get('a.md');
+  assert.deepEqual(calls.file, ['a.md', 'nope.md']); // cached
+  s.update('a.md', setPreset(await s.doc('a.md'), 'wide'));
+  assert.match((await src.get('a.md'))!, /layout: wide/);
+});
+
+test('doc of a missing file throws; other errors propagate and are retried', async () => {
+  const { api } = fakeApi({});
+  await assert.rejects(new EditSession(api).doc('x.md'));
+  let fail = true;
+  const flaky = { file: async () => { if (fail) throw new ApiError(500, null); return { text: TEXT, sha: 's' }; } } as unknown as Api;
+  const s = new EditSession(flaky);
+  await assert.rejects(s.doc('a.md'), (e: ApiError) => e.status === 500);
+  fail = false;
+  assert.equal(writeDoc(await s.doc('a.md')), TEXT);
+});
+
+test('open and update with an unchanged doc is not dirty', async () => {
+  const s = new EditSession(fakeApi({ 'a.md': TEXT }).api);
+  s.update('a.md', await s.doc('a.md'));
+  assert.deepEqual(s.dirty(), []);
+});
+
+test('layout helpers keep untouched raw', async () => {
+  const d = readDoc(TEXT);
+  const raws = d.blocks.map((b) => b.raw);
+  const m = move(d, 0, 1);
+  assert.deepEqual(m.blocks.map((b) => b.raw), [raws[1], raws[0], raws[2]]);
+  assert.equal(move(d, 0, -1), d);
+  const r = remove(d, 1);
+  assert.deepEqual(r.blocks.map((b) => b.raw), [raws[0], raws[2]]);
+  const i = insert(d, 1, { type: 'story', meta: { headline: 'N' }, body: 'x' });
+  assert.deepEqual(i.blocks.map((b) => b.raw), [raws[0], null, raws[1], raws[2]]);
+  const sd = setDisplay(d, 0, 'size', 'lead');
+  assert.deepEqual(sd.blocks.map((b) => b.raw), [null, raws[1], raws[2]]);
+  assert.equal(sd.blocks[0]!.block.meta.size, 'lead');
+  assert.equal(setDisplay(sd, 0, 'size', null).blocks[0]!.block.meta.size, undefined);
+  assert.equal(setDisplay(d, 1, 'columns', '2'), d); // same value: untouched
+  assert.equal(setDisplay(d, 1, 'columns', '3').blocks[1]!.block.meta.columns, '3');
+});
+
+test('setPreset writes layout: in the head', () => {
+  const d = setPreset(readDoc(TEXT), 'wide');
+  assert.match(writeDoc(d), /^---\ntitle: T\nlayout: wide\n---\n/);
+  assert.equal(writeDoc(setPreset(d, null)), TEXT);
+});
+
+test('failed save keeps edits', async () => {
+  const s = new EditSession(fakeApi({ 'a.md': TEXT }, { saveFails: 1 }).api);
+  const d = setPreset(await s.doc('a.md'), 'wide');
+  s.update('a.md', d);
+  await assert.rejects(s.save(), (e: ApiError) => e.status === 409);
+  assert.deepEqual(s.dirty(), ['a.md']);
+  assert.equal(await s.source(memorySource({})).get('a.md'), writeDoc(d));
+});
+
+test('successful save clears dirty and uses returned shas next time', async () => {
+  const { api, calls } = fakeApi({ 'a.md': TEXT });
+  const s = new EditSession(api);
+  s.update('a.md', setPreset(await s.doc('a.md'), 'wide'));
+  await s.save();
+  assert.deepEqual(s.dirty(), []);
+  assert.equal((calls.save[0] as { baseSha: string }[])[0]!.baseSha, 'sha-a.md-0');
+  s.update('a.md', setPreset(await s.doc('a.md'), 'narrow'));
+  await s.save();
+  assert.equal((calls.save[1] as { baseSha: string }[])[0]!.baseSha, 'sha-a.md-1');
+});
+
+test('create saves with baseSha null', async () => {
+  const { api, calls } = fakeApi({});
+  const s = new EditSession(api);
+  s.create('new.md', newPageText('Hi'));
+  assert.deepEqual(s.dirty(), ['new.md']);
+  assert.equal(await s.source(memorySource({})).get('new.md'), '---\ntitle: Hi\n---\n\n--- story\nheadline: Hi\n---\nWrite here.\n');
+  await s.save();
+  assert.equal((calls.save[0] as { baseSha: null }[])[0]!.baseSha, null);
+});
+
+test('createApi sends the token and maps errors', async () => {
+  const seen: { url: string; init: RequestInit }[] = [];
+  const f = (async (url: string, init: RequestInit) => {
+    seen.push({ url, init });
+    return url.includes('/file') ? Response.json({ error: 'not found' }, { status: 404 }) : Response.json({ path: 'images/x-1.png' });
+  }) as unknown as typeof fetch;
+  const api = createApi('tok', f);
+  await assert.rejects(api.file('a.md'), (e: ApiError) => e.status === 404 && e.message === 'not found');
+  assert.deepEqual(await api.upload('a.md', 'x', new Blob(['z'], { type: 'image/png' })), { path: 'images/x-1.png' });
+  assert.equal(seen[1]!.url, '/api/upload?page=a.md&slug=x');
+  assert.equal((seen[1]!.init.headers as Record<string, string>).authorization, 'Bearer tok');
+});
