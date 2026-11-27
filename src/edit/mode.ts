@@ -43,6 +43,9 @@ export const errorMessage = (e: unknown): string => {
   return e instanceof Error ? e.message : String(e);
 };
 
+/** Publish applies to pages served from the main source (not a pinned issue or other source). */
+export const publishable = (page: Pick<LoadedPage, 'file'> | null): boolean => page?.file?.source === 'main';
+
 /** Lines for the publish dialog (plain text). */
 export const publishLines = (r: Published): string[] => [
   `${r.dryRun ? 'Local mode: would publish' : 'Published:'} ${r.carried.join(', ') || 'nothing'}`,
@@ -88,7 +91,9 @@ const refreshSave = () => {
   if (!ui) return;
   const n = st!.session.dirty().length, busy = n > 0 || openEdits.some((f) => f());
   ui.save.textContent = saveLabel(n); ui.save.disabled = n === 0;
-  ui.publish.disabled = busy; ui.publish.title = busy ? 'Save first' : 'Publish this page';
+  const pub = publishable(st!.page);
+  ui.publish.hidden = !(pub && st!.editing);
+  ui.publish.disabled = busy || !pub; ui.publish.title = busy ? 'Save first' : 'Publish this page';
 };
 
 function showDialog(lines: string[]) {

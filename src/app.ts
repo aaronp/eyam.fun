@@ -1,7 +1,7 @@
 /** Entry point: load the page for this URL from content and hand it to <newspaper-shell>. */
 import type { NewspaperShell } from './newspaper-shell.ts';
 import { loadPage, type LoadedPage } from './load.ts';
-import { signInHref, takeToken } from './edit/session.ts';
+import { signInHref, takeToken } from './session.ts';
 import { shellHtml } from './render.ts';
 import { createSource } from './sources.ts';
 
@@ -54,7 +54,9 @@ function show(page: LoadedPage, opts: { edit?: boolean } = {}) {
   // renderPage escapes all content and metadata
   shell.insertAdjacentHTML('beforeend', shellHtml(page, opts));
   if (opts.edit) return;
-  const target = location.hash.length > 1 ? shell.querySelector(`news-story[id="${CSS.escape(decodeURIComponent(location.hash.slice(1)))}"]`) : null;
+  let id = location.hash.slice(1);
+  try { id = decodeURIComponent(id); } catch { /* malformed escape (#%E0): use it raw */ }
+  const target = id ? shell.querySelector(`news-story[id="${CSS.escape(id)}"]`) : null;
   if (target) setExpanded(target, true);
   target?.scrollIntoView();
 }
