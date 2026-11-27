@@ -30,6 +30,13 @@ try {
   }
   // renderPage escapes all content and metadata
   shell.insertAdjacentHTML('beforeend', renderPage(page));
+  shell.addEventListener('click', (e) => {
+    const b = (e.target as Element).closest('.read-more');
+    if (b) b.closest('news-story')?.toggleAttribute('expanded');
+  });
+  const target = location.hash.length > 1 ? shell.querySelector(`news-story[id="${CSS.escape(decodeURIComponent(location.hash.slice(1)))}"]`) : null;
+  target?.setAttribute('expanded', '');
+  target?.scrollIntoView();
 } catch (e) {
   console.error(e);
   styleLink.href = '/css/broadsheet.css';

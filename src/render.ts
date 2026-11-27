@@ -3,12 +3,19 @@ import { placements, type Placement } from './layout.ts';
 import { esc, renderMarkdown, safeUrl } from './markdown.ts';
 import { withParams } from './routes.ts';
 
-export interface RenderCtx { page: LoadedPage; placement: Placement; href: (path: string) => string }
+export interface RenderCtx { page: LoadedPage; placement: Placement; href: (path: string) => string; id?: string }
 export type BlockRenderer = (b: ResolvedBlock, ctx: RenderCtx) => string;
 
 const ph = (text: string) => `<p slot="body" class="placeholder">${esc(text)}</p>`;
 const local = (p: string) => p.startsWith('/') || !/^[a-z][a-z0-9+.-]*:/i.test(p);
 const url = (u: string) => esc(safeUrl(u));
+
+export const slug = (s: string) =>
+  s.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
+
+const DISPLAY: [string, string[]][] = [['fit', ['clip']], ['image-pos', ['left', 'right', 'wrap-left', 'wrap-right', 'full']], ['columns', ['2', '3']]];
+const displayAttrs = (meta: Record<string, string>) =>
+  DISPLAY.map(([k, ok]) => (ok.includes(meta[k] ?? '') ? ` ${k}="${meta[k]}"` : '')).join('');
 
 function story(b: ResolvedBlock, ctx: RenderCtx): string {
   const { kicker, headline, summary, byline, image, alt, caption } = b.meta;
@@ -22,8 +29,13 @@ function story(b: ResolvedBlock, ctx: RenderCtx): string {
     summary && `<p slot="deck">${esc(summary)}</p>`,
     byline && `<span slot="byline">${esc(byline)}</span>`,
     src && `<figure slot="media"><img src="${esc(src)}" alt="${esc(alt ?? '')}">${caption ? `<figcaption>${esc(caption)}</figcaption>` : ''}</figure>`,
-    `<div slot="body">${html}${b.link ? `<a class="continued" href="${url(ctx.href(b.link.href))}">Continued on ${esc(b.link.label)} →</a>` : ''}</div>`,
+    `<div slot="body">${html}${b.link ? `<a class="continued" href="${url(ctx.href(b.link.href))}">Continued on ${esc(b.link.label)} →</a>` : ''}${b.meta.fit === 'clip' ? clipActions(b, ctx) : ''}</div>`,
   ].filter(Boolean).join('');
+}
+
+function clipActions(b: ResolvedBlock, ctx: RenderCtx): string {
+  const open = b.link ? ctx.href(b.link.href) : ctx.href(ctx.page.path + (ctx.id ? '#' + ctx.id : ''));
+  return `<div class="clip-actions"><button type="button" class="read-more">Read more ⤢</button><a class="open" href="${url(open)}">Open ↗</a></div>`;
 }
 
 function teaser(b: ResolvedBlock, ctx: RenderCtx): string {
@@ -67,11 +79,19 @@ export function renderPage(page: LoadedPage): string {
   }
   const ps = placements(page.blocks, page.style, page.layout);
   const href = (p: string) => withParams(p, page.search);
+  const used = new Set<string>();
   const stories = page.blocks.map((b, i) => {
     const placement = ps[i]!;
+    let id = '';
+    if (b.type === 'story') {
+      const base = /^[\w-]+$/.test(b.meta.id ?? '') ? b.meta.id! : slug(b.meta.headline ?? '');
+      id = base;
+      for (let n = 2; id && used.has(id); n++) id = `${base}-${n}`;
+      used.add(id);
+    }
     const r = Object.hasOwn(blockRenderers, b.type) ? blockRenderers[b.type]! : undefined;
-    const inner = r ? r(b, { page, placement, href }) : ph(`Unknown block: ${b.type}`);
-    return `<news-story size="${placement.size}" span="${placement.span}" rows="${placement.rows}" data-type="${esc(b.type)}">${inner}</news-story>`;
+    const inner = r ? r(b, { page, placement, href, id }) : ph(`Unknown block: ${b.type}`);
+    return `<news-story${id ? ` id="${esc(id)}"` : ''}${b.type === 'story' ? displayAttrs(b.meta) : ''} size="${placement.size}" span="${placement.span}" rows="${placement.rows}" data-type="${esc(b.type)}">${inner}</news-story>`;
   });
   return `<news-page name="${esc(page.title)}">${stories.join('')}</news-page>`;
 }

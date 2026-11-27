@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { LoadedPage, ResolvedBlock } from './load.ts';
 import { renderMarkdown, safeUrl, esc } from './markdown.ts';
-import { renderPage } from './render.ts';
+import { renderPage, slug } from './render.ts';
 
 const file = { source: 'main', path: 'news/index.md' };
 const blk = (type: string, meta: Record<string, string>, body = '', extra: Partial<ResolvedBlock> = {}): ResolvedBlock => ({ type, meta, body, file, ...extra });
@@ -78,4 +78,27 @@ test('no-issue back link drops issue but keeps style', () => {
   const h = renderPage(page([], { status: 'no-issue', search: new URLSearchParams('issue=nope&style=plain') }));
   assert.ok(h.includes('href="/?style=plain"') && !h.includes('issue'), h);
   assert.ok(renderPage(page([], { status: 'no-issue', search: new URLSearchParams('issue=nope') })).includes('href="/"'));
+});
+
+test('display keys become attributes', () => {
+  const h = renderPage(page([blk('story', { headline: 'H', fit: 'clip', 'image-pos': 'wrap-left', columns: '2' }, 'x')]));
+  assert.match(h, /<news-story [^>]*fit="clip"/);
+  assert.match(h, /image-pos="wrap-left"/);
+  assert.match(h, /columns="2"/);
+});
+test('invalid display values ignored', () => {
+  const h = renderPage(page([blk('story', { headline: 'H', fit: 'x', 'image-pos': 'up', columns: '9' }, 'x')]));
+  assert.ok(!/fit=|image-pos=|columns=/.test(h));
+});
+test('story ids: id, else headline slug, deduped', () => {
+  const h = renderPage(page([blk('story', { headline: 'Plague Sunday walk!' }), blk('story', { headline: 'Plague Sunday walk!' }), blk('story', { id: 'mine', headline: 'X' })]));
+  assert.ok(h.includes('id="plague-sunday-walk"') && h.includes('id="plague-sunday-walk-2"') && h.includes('id="mine"'));
+  assert.equal(slug('Café — Ünïcode  x'), 'cafe-unicode-x');
+});
+test('clip panel actions: Open goes to continued page, else anchor', () => {
+  const c = renderPage(page([blk('story', { headline: 'H', fit: 'clip' }, 'a', { link: { headline: '', summary: '', href: '/p4', label: 'page 4' } })]));
+  assert.ok(c.includes('class="read-more"') && c.includes('class="open" href="/p4"'));
+  const a = renderPage(page([blk('story', { headline: 'H', fit: 'clip' }, 'a')]));
+  assert.ok(a.includes('class="open" href="/news#h"'));
+  assert.ok(!renderPage(page([blk('story', { headline: 'H' }, 'a')])).includes('read-more'));
 });
