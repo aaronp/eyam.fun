@@ -9,7 +9,7 @@
     "dev": "vite",
     "preview": "vite preview",
     "typecheck": "tsc -p .",
-    "test": "bun test src/"
+    "test": "bun test src/ server/"
   },
   "dependencies": {
     "lit": "^3.3.3",
