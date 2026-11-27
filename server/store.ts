@@ -1,5 +1,5 @@
 // Content stores behind one interface. githubStore uses web APIs only (Workers-safe);
-// localStore imports node:fs lazily so the Workers bundle never pulls it in.
+// localStore (node:fs) lives in local-store.ts, imported only by vite.config.ts and tests.
 
 export interface Stored { bytes: Uint8Array; sha: string }
 export interface Store {
@@ -14,7 +14,7 @@ export class StoreConflict extends Error {
   constructor(message: string, readonly path?: string) { super(message); }
 }
 
-async function checkExpect(expect: Expectations, read: (path: string) => Promise<Stored | null>) {
+export async function checkExpect(expect: Expectations, read: (path: string) => Promise<Stored | null>) {
   for (const [path, sha] of Object.entries(expect))
     if (((await read(path))?.sha ?? null) !== sha) throw new StoreConflict(`changed: ${path}`, path);
 }
@@ -80,9 +80,17 @@ export function githubStore(o: { repo: string; token: string; branch?: string; f
     },
     async commit(files, message, branch = def, expect = {}) {
       const head: string = (await ok(await call('GET', `/git/ref/heads/${branch}`), 'ref')).object.sha;
-      // Expectations are checked at this exact head commit; the PATCH below (force: false) fails if the branch moves after.
-      await checkExpect(expect, (p) => read(p, head));
       const baseTree: string = (await ok(await call('GET', `/git/commits/${head}`), 'commit')).tree.sha;
+      // Expectations are checked at this exact head commit; the PATCH below (force: false) fails if the branch moves after.
+      // One recursive tree read gives every blob sha; a truncated tree (huge repo) falls back to a read per file.
+      if (Object.keys(expect).length) {
+        const t = await ok(await call('GET', `/git/trees/${baseTree}?recursive=1`), 'tree read');
+        if (t.truncated) await checkExpect(expect, (p) => read(p, head));
+        else {
+          const blobs = new Map<string, string>((t.tree as { path: string; type: string; sha: string }[]).filter((e) => e.type === 'blob').map((e) => [e.path, e.sha]));
+          for (const [path, sha] of Object.entries(expect)) if ((blobs.get(path) ?? null) !== sha) throw new StoreConflict(`changed: ${path}`, path);
+        }
+      }
       const tree = [];
       for (const f of files) {
         const { sha } = await ok(await call('POST', '/git/blobs', { content: toB64(f.bytes), encoding: 'base64' }), 'blob');
@@ -96,42 +104,4 @@ export function githubStore(o: { repo: string; token: string; branch?: string; f
       return c.sha;
     },
   };
-}
-
-export function localStore(dir: string): Store {
-  const resolve = async (path: string) => {
-    const { resolve: res, sep } = await import('node:path');
-    const root = res(dir);
-    const full = res(root, path);
-    if (!full.startsWith(root + sep)) throw new Error(`path outside store: ${path}`);
-    return full;
-  };
-  const store: Store = {
-    local: true,
-    async read(path) {
-      const full = await resolve(path);
-      const { readFile } = await import('node:fs/promises');
-      try {
-        const bytes = new Uint8Array(await readFile(full));
-        return { bytes, sha: await blobSha(bytes) };
-      } catch (e: any) {
-        if (e?.code === 'ENOENT' || e?.code === 'EISDIR') return null;
-        throw e;
-      }
-    },
-    async hasBranch() { return true; },
-    async commit(files, _message, _branch, expect = {}) {
-      const { mkdir, writeFile } = await import('node:fs/promises');
-      // ponytail: check-then-write is not atomic; fine for one dev process, a lock file if several ever write.
-      await checkExpect(expect, (p) => store.read(p));
-      const { dirname } = await import('node:path');
-      const targets = await Promise.all(files.map((f) => resolve(f.path))); // validate all before writing any
-      for (const [i, f] of files.entries()) {
-        await mkdir(dirname(targets[i]!), { recursive: true });
-        await writeFile(targets[i]!, f.bytes);
-      }
-      return 'local';
-    },
-  };
-  return store;
 }

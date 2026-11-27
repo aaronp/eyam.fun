@@ -66,14 +66,24 @@ async function readCapped(req: Request, max: number): Promise<Uint8Array> {
   return out;
 }
 
-// Memoised per request: rightsFor/canCreate over many files re-read the same index.md chain (subrequest limit).
-const metaReader = (store: Store): ReadMeta => {
-  const seen = new Map<string, ReturnType<ReadMeta>>();
-  return (p) => {
-    let m = seen.get(p);
-    if (!m) seen.set(p, (m = store.read(p).then((s) => (s ? parseFile(text(s)).meta : null))));
-    return m;
+// One read per path per request (Workers subrequest limit): rights, baseSha checks and publish all read the
+// default-branch head. Safe to share because commit() re-checks expectations itself at the head it commits on;
+// other branches (live) are not cached.
+const cachedReads = (store: Store): Store => {
+  const seen = new Map<string, Promise<Stored | null>>();
+  return {
+    ...store,
+    read(p, branch) {
+      if (branch !== undefined) return store.read(p, branch);
+      let r = seen.get(p);
+      if (!r) seen.set(p, (r = store.read(p)));
+      return r;
+    },
   };
+};
+const metaReader = (store: Store): ReadMeta => async (p) => {
+  const s = await store.read(p);
+  return s ? parseFile(text(s)).meta : null;
 };
 
 export async function handle(req: Request, env: Env, store: Store): Promise<Response> {
@@ -85,7 +95,8 @@ export async function handle(req: Request, env: Env, store: Store): Promise<Resp
     if (!route) return fail(404, 'not found'); // before auth, so dev routes are 404 without DEV_AUTH
     const user = await verify(req, env);
     if (!user) return fail(401, 'sign in required');
-    return await route({ req, url, env, store, user, readMeta: metaReader(store) });
+    const cached = cachedReads(store);
+    return await route({ req, url, env, store: cached, user, readMeta: metaReader(cached) });
   } catch (e) {
     if (e instanceof TooLarge) return fail(413, 'too large');
     if (e instanceof StoreConflict) return fail(409, 'changed since you opened it');
@@ -158,6 +169,8 @@ async function save({ req, env, store, user, readMeta }: Ctx) {
   }
 
   // The store re-checks baseShas at the head it commits on, so a write since our read → StoreConflict → 409.
+  // ponytail: rights were read above, before the commit; a can-edit/can-layout line revoked mid-save is not
+  // honoured (expectations cover the written files only). Add the chain's index.md shas to `expect` if that matters.
   const expect = Object.fromEntries(files.map((f) => [f.path, f.baseSha]));
   let commit: string;
   try {
@@ -207,7 +220,10 @@ async function upload({ req, url, env, store, user, readMeta }: Ctx) {
 
 const LIVE = 'live';
 const MAX_PUBLISH_BODY = 64 * 1024;
-// Each referenced file costs ~4 subrequests (rights, main read, live read, blob); Workers allow 50.
+// Subrequests (GitHub store): each carried file costs ~3 (main read, live read for its expectation, blob upload),
+// +1 if over 1 MB (blob read), +1 for each folder index.md its rights chain is first to read; a continued page
+// already live costs 2 (main read, live read). Fixed: ~8 (JWKS, live branch check, ref, commit, tree read, tree,
+// commit, ref update). So 12 files ≈ 44–56: Workers Free allows 50 per request, Paid 1000.
 const MAX_PUBLISH_FILES = 12;
 const SCHEME = /^[a-z][a-z0-9+.-]*:/i;
 // `![alt](url` in markdown bodies; the url ends at whitespace or ')'

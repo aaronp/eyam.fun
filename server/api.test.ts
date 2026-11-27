@@ -257,6 +257,7 @@ test('permission metadata is read once per request', async () => {
   assert.equal((await save(m.store, 'category:carnival', files)).status, 200);
   assert.equal(m.reads.filter((p) => p === 'carnival/index.md').length, 1);
   assert.equal(m.reads.filter((p) => p === 'index.md').length, 1);
+  assert.equal(m.reads.filter((p) => p === 'carnival/a.md').length, 1); // the baseSha check and its meta share one read
 });
 
 test('newlines in sub are stripped from commit messages', async () => {

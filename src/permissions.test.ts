@@ -14,6 +14,7 @@ test('chain', () => {
   assert.deepEqual(chain('paper.md'), ['index.md']);
   assert.deepEqual(chain('news/x.md'), ['news/x.md', 'news/index.md', 'index.md']);
   assert.deepEqual(chain('news/index.md'), ['news/index.md', 'index.md']);
+  assert.deepEqual(chain('news/images/x.jpg'), ['news/images/index.md', 'news/index.md', 'index.md']); // non-.md is not meta
   for (const bad of ['../a.md', 'a/../b/x.md', 'a//b.md', '/a.md', 'a/./b.md', 'a\\b.md', 'a/b\n.md', '']) assert.throws(() => chain(bad), /bad path/);
 });
 test('allows ignores empty entries', () => {

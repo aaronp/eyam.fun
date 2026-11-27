@@ -1,6 +1,6 @@
 import { defineConfig, type Plugin } from 'vite';
 import { handle } from './server/api.ts';
-import { localStore } from './server/store.ts';
+import { localStore } from './server/local-store.ts';
 
 // Dev only: serve /api from the same handlers as the Pages Function, over the local content folder.
 function devApi(): Plugin {

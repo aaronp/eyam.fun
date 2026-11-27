@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { blobSha, githubStore, localStore, StoreConflict, text } from './store.ts';
+import { blobSha, githubStore, StoreConflict, text } from './store.ts';
+import { localStore } from './local-store.ts';
 
 const enc = (s: string) => new TextEncoder().encode(s);
 const b64 = (s: string) => btoa(s);
@@ -113,22 +114,30 @@ test('githubStore commit conflict on 422', async () => {
   await assert.rejects(s.commit([{ path: 'a.md', bytes: enc('x') }], 'm'), StoreConflict);
 });
 
-test('githubStore commit checks expectations at the head commit', async () => {
-  const contents = (url: string) =>
-    url.includes('/contents/a.md?ref=H') ? { status: 200, json: { content: b64('x'), encoding: 'base64', sha: 'S1' } }
+test('githubStore commit checks expectations at the head commit from one tree read', async () => {
+  const tree = (truncated: boolean) => (url: string) =>
+    url.endsWith('/git/trees/T0?recursive=1') ? { status: 200, json: { truncated, tree: [{ path: 'a.md', type: 'blob', sha: 'S1' }, { path: 'd.md', type: 'tree', sha: 'X' }] } }
+      : url.includes('/contents/a.md?ref=H') ? { status: 200, json: { content: b64('x'), encoding: 'base64', sha: 'S1' } }
       : url.includes('/contents/') ? { status: 404 } : null;
-  const handler = (m: string, url: string) => contents(url) ?? commitHandler(200)(m, url);
+  const handler = (m: string, url: string) => tree(false)(url) ?? commitHandler(200)(m, url);
   const bad = fake(handler);
   const s = githubStore({ repo: 'o/r', token: 'T', fetch: bad.f });
   await assert.rejects(s.commit([{ path: 'a.md', bytes: enc('y') }], 'm', undefined, { 'a.md': 'S0' }), (e: any) => e instanceof StoreConflict && e.path === 'a.md');
   await assert.rejects(s.commit([{ path: 'a.md', bytes: enc('y') }], 'm', undefined, { 'a.md': null }), StoreConflict);
   await assert.rejects(s.commit([{ path: 'n.md', bytes: enc('y') }], 'm', undefined, { 'n.md': 'S0' }), StoreConflict);
+  await assert.rejects(s.commit([{ path: 'd.md', bytes: enc('y') }], 'm', undefined, { 'd.md': 'X' }), StoreConflict); // a directory is not a file
   assert.ok(!bad.calls.some((c) => c.method !== 'GET'), 'nothing written');
   const good = fake(handler);
   const g = githubStore({ repo: 'o/r', token: 'T', fetch: good.f });
-  assert.equal(await g.commit([{ path: 'a.md', bytes: enc('y') }], 'm', undefined, { 'a.md': 'S1', 'n.md': null }), 'C');
-  assert.deepEqual(good.calls.slice(0, 4).map((c) => `${c.method} ${c.url.slice(API.length)}`), [
-    'GET /git/ref/heads/main', 'GET /contents/a.md?ref=H', 'GET /contents/n.md?ref=H', 'GET /git/commits/H',
+  assert.equal(await g.commit([{ path: 'a.md', bytes: enc('y') }], 'm', undefined, { 'a.md': 'S1', 'n.md': null, 'd.md': null }), 'C');
+  assert.deepEqual(good.calls.slice(0, 3).map((c) => `${c.method} ${c.url.slice(API.length)}`), [
+    'GET /git/ref/heads/main', 'GET /git/commits/H', 'GET /git/trees/T0?recursive=1',
   ]);
   assert.equal(good.calls.at(-1)!.body.force, false);
+  // a truncated tree falls back to reading each expected file at the head
+  const trunc = fake((m, url) => tree(true)(url) ?? commitHandler(200)(m, url));
+  const t = githubStore({ repo: 'o/r', token: 'T', fetch: trunc.f });
+  await assert.rejects(t.commit([{ path: 'a.md', bytes: enc('y') }], 'm', undefined, { 'a.md': 'S0' }), StoreConflict);
+  assert.equal(await t.commit([{ path: 'a.md', bytes: enc('y') }], 'm', undefined, { 'a.md': 'S1', 'n.md': null }), 'C');
+  assert.ok(trunc.calls.some((c) => c.url.endsWith('/contents/a.md?ref=H')));
 });

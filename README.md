@@ -105,6 +105,8 @@ can-edit: category:carnival, role:editor
 - `can-edit`: change a block's content keys and body. `can-layout` implies `can-edit`.
 - A file without the line inherits it from its folder's `index.md`, then its parent's, up to the root `index.md`. `paper.md` counts as part of the root page.
 - Creating a file under `F/` needs `can-layout` on `F/index.md`.
+- Inheritance overrides, it does not add: a subfolder's own `can-layout` (or `can-edit`) replaces its parent's, so a root `can-layout: role:editor` does not reach a folder that sets its own. Only the `ADMIN_CLAIM` claim can create everywhere.
+- Swapping two blocks of the same type whose display keys are identical counts as a content edit (it is the same as editing both in place), so `can-edit` allows it.
 - The `ADMIN_CLAIM` claim has every right everywhere, so a fresh site needs no permission lines.
 - Rights are always read from the stored file, never from what is submitted.
 
@@ -152,10 +154,10 @@ Client (build time): `VITE_MAIN_SOURCE`, `VITE_SIGNIN_URL`.
 
 ### Content repo
 
-`CONTENT_REPO` must be a **dedicated** content repo whose root is the content root: the token can write any `.md` file in it, so do not point it at this code repo. Run these yourself (replace `<owner>`):
+`CONTENT_REPO` must be a **dedicated** content repo whose root is the content root: the token can write any `.md` file in it, so do not point it at this code repo. It must be **public**: the reader fetches `raw.githubusercontent.com` without credentials, and `/api/file` (which reads through the token) needs only sign-in, so nothing in it is private anyway. Run these yourself (replace `<owner>`):
 
 ```sh
-gh repo create <owner>/eyam-content --private       # or create it on github.com
+gh repo create <owner>/eyam-content --public        # or create it on github.com
 mkdir ../eyam-content && cd ../eyam-content && git init -b main
 cp -R ../eyam-fun/public/content/. .                # the contents of public/content/ at the root...
 rm -rf '@2026-04-02'                                # ...without the @2026-04-02/ folder
@@ -172,6 +174,7 @@ Then:
 1. Set `VITE_MAIN_SOURCE=github:<owner>/eyam-content` for the build, and `CONTENT_REPO=<owner>/eyam-content` for the function.
 2. Create a fine-grained personal access token limited to that one repository, with **Contents: read and write**, and set it as `GITHUB_TOKEN`.
 3. Without a `live` branch, Publish answers "no live branch".
+4. Workers Free allows 50 subrequests per request; a save or publish costs about 2–3 per file plus about 8 (see `MAX_PUBLISH_FILES` in `server/api.ts`), so large saves and publishes may need the Paid plan.
 
 ## Hosting
 

@@ -33,7 +33,8 @@ export function chain(path: string): string[] {
   const segs = segments(path);
   if (segs.join('/') === 'paper.md') return ['index.md'];
   const out: string[] = [];
-  if (segs.length && segs[segs.length - 1] !== 'index.md') out.push(segs.join('/'));
+  const last = segs[segs.length - 1]!;
+  if (last !== 'index.md' && last.endsWith('.md')) out.push(segs.join('/')); // only .md files carry meta
   for (let d = segs.length - 1; d >= 0; d--) out.push([...segs.slice(0, d), 'index.md'].join('/'));
   return out;
 }
