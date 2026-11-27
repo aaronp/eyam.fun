@@ -14,7 +14,7 @@ test('chain', () => {
   assert.deepEqual(chain('paper.md'), ['index.md']);
   assert.deepEqual(chain('news/x.md'), ['news/x.md', 'news/index.md', 'index.md']);
   assert.deepEqual(chain('news/index.md'), ['news/index.md', 'index.md']);
-  assert.deepEqual(chain('../a//b/../x.md'), ['a/b/x.md', 'a/b/index.md', 'a/index.md', 'index.md']);
+  for (const bad of ['../a.md', 'a/../b/x.md', 'a//b.md', '/a.md', 'a/./b.md', 'a\\b.md', 'a/b\n.md', '']) assert.throws(() => chain(bad), /bad path/);
 });
 test('allows ignores empty entries', () => {
   const c = new Set(['a:b', 'role:']);
@@ -23,9 +23,13 @@ test('allows ignores empty entries', () => {
   assert.equal(allows(' , a:b', c), true);
   assert.equal(allows(undefined, c), false);
 });
-test('non-string can-edit is absent', async () => {
+test('non-string can-edit fails closed', async () => {
   const r: ReadMeta = async (p) => (p === 'a/x.md' ? { 'can-edit': { k: 'v' } } : p === 'index.md' ? { 'can-edit': 'role:z' } : null);
-  assert.deepEqual(await rightsFor('a/x.md', new Set(['role:z']), r), { layout: false, edit: true });
+  assert.deepEqual(await rightsFor('a/x.md', new Set(['role:z']), r), { layout: false, edit: false });
+});
+test('rights reject unnormalised paths', async () => {
+  await assert.rejects(rightsFor('a/../b/x.md', new Set(), read));
+  await assert.rejects(canCreate('a/../x.md', new Set(), read));
 });
 test('inheritance and implication', async () => {
   assert.deepEqual(await rightsFor('carnival/day.md', new Set(['category:carnival']), read), { layout: false, edit: true });
@@ -42,4 +46,15 @@ test('classify', () => {
   assert.deepEqual(classify(t, t.replace('title: T', 'title: T\ncan-edit: role:me')), { layout: true, content: false });
   assert.deepEqual(classify(t, t + '--- story\n---\nnew\n').layout, true);
   assert.deepEqual(classify(t, t.replace('---\nb', '---\n# note\nb')), { layout: false, content: true });
+});
+test('classify more', () => {
+  const t = '---\ntitle: T\n---\n--- story\nheadline: H\nsize: 2\n---\nb\n';
+  assert.deepEqual(classify(t, t), { layout: false, content: false });
+  assert.deepEqual(classify(t, t.replace('size: 2\n', '')), { layout: true, content: false });
+  assert.deepEqual(classify(t, t.replace('--- story', '--- brief')), { layout: true, content: false });
+  assert.deepEqual(classify(t, t.replace('size: 2\n', 'size: 2\nfit: clip\n').replace('b\n', 'c\n')), { layout: true, content: true });
+  const two = '--- story\nsize: 1\n---\na\n--- story\nsize: 2\n---\nb\n';
+  const swapped = '--- story\nsize: 2\n---\nb\n--- story\nsize: 1\n---\na\n';
+  assert.equal(classify(two, swapped).layout, true);
+  assert.equal(classify(t, t.replace('headline: H\nsize: 2', 'prose line\nsize: 2')).layout, true);
 });

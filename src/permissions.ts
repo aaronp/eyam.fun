@@ -22,7 +22,12 @@ export function allows(list: string | undefined, claims: ReadonlySet<string>): b
   return list.split(',').map((s) => s.trim()).some((s) => s !== '' && claims.has(s));
 }
 
-const segments = (path: string) => path.split('/').filter((s) => s !== '' && s !== '.' && s !== '..');
+/** Throws on anything unnormalised: leading '/', empty, '.', '..', backslash or control-char segments. */
+function segments(path: string): string[] {
+  const segs = path.split('/');
+  if (segs.some((s) => s === '' || s === '.' || s === '..' || /[\\\x00-\x1f\x7f]/.test(s))) throw new Error(`bad path: ${JSON.stringify(path)}`);
+  return segs;
+}
 
 export function chain(path: string): string[] {
   const segs = segments(path);
@@ -40,8 +45,9 @@ export async function rightsFor(path: string, claims: ReadonlySet<string>, readM
   for (const p of chain(path)) {
     const m = await readMeta(p);
     if (!m) continue;
-    if (layout === undefined && typeof m['can-layout'] === 'string') layout = m['can-layout'];
-    if (edit === undefined && typeof m['can-edit'] === 'string') edit = m['can-edit'];
+    // present but non-string (nested map) fails closed: stops inheritance, grants nothing
+    if (layout === undefined && Object.hasOwn(m, 'can-layout')) layout = typeof m['can-layout'] === 'string' ? m['can-layout'] : '';
+    if (edit === undefined && Object.hasOwn(m, 'can-edit')) edit = typeof m['can-edit'] === 'string' ? m['can-edit'] : '';
     if (layout !== undefined && edit !== undefined) break;
   }
   const l = allows(layout, claims);
@@ -60,6 +66,7 @@ export function classify(oldText: string, newText: string): { layout: boolean; c
   let layout = JSON.stringify(a.meta) !== JSON.stringify(b.meta) || a.blocks.length !== b.blocks.length;
   let content = false;
   if (!layout) {
+    // swapping two same-type blocks with equal display keys is content by design (same as editing both in place)
     a.blocks.forEach((x, i) => {
       const y = b.blocks[i]!;
       if (x.type !== y.type) layout = true;
