@@ -119,3 +119,10 @@ test('story ids stay unique across include parts', () => {
   const h = renderPage(page([s(), blk('include', {}, '', { parts: [s()] })]));
   assert.ok(h.includes('id="same"') && h.includes('id="same-2"'));
 });
+
+test('DISPLAY_VALUES: every listed value renders as an attribute, others do not', async () => {
+  const { DISPLAY_VALUES } = await import('./render.ts');
+  assert.deepEqual(DISPLAY_VALUES.fit, ['grow', 'clip']);
+  assert.ok(DISPLAY_VALUES['image-pos']!.includes('wrap-left') && DISPLAY_VALUES['image-pos']!.includes('full'));
+  assert.deepEqual(DISPLAY_VALUES.columns, ['1', '2', '3']);
+});

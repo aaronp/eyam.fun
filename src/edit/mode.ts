@@ -2,6 +2,7 @@ import './edit.css';
 import { loadPage, type LoadedPage } from '../load.ts';
 import { createSource } from '../sources.ts';
 import { normalizePath } from '../routes.ts';
+import { DISPLAY_VALUES } from '../render.ts';
 import { PRESETS } from '../layout.ts';
 import { DISPLAY_KEYS, type Rights } from '../permissions.ts';
 import { ApiError, createApi, type Api } from './api.ts';
@@ -13,13 +14,11 @@ type PanelHook = (el: HTMLElement, file: string, index: number, rights: Rights) 
 
 const TOKEN_KEY = 'eyam-token';
 // allowed values per display key; '' = remove the key
-const CHOICES: Record<string, string[]> = {
+const CHOICES: Record<string, readonly string[]> = {
   size: ['lead', 'feature', 'column', 'brief'],
   span: ['1', '2', '3', '4', '5', '6', '7', '8'],
   rows: ['1', '2', '3'],
-  fit: ['clip', 'fill'],
-  'image-pos': ['top', 'left', 'right'],
-  columns: ['1', '2', '3'],
+  ...DISPLAY_VALUES,
 };
 
 // ---- pure decisions (unit-tested) ----
@@ -70,14 +69,17 @@ const el = <K extends keyof HTMLElementTagNameMap>(tag: K, props: Partial<HTMLEl
 };
 
 const fail = (e: unknown) => { if (ui) ui.err.textContent = errorMessage(e); console.error(e); };
-const refreshSave = () => { if (ui) { const n = st!.session.dirty().length; ui.save.textContent = saveLabel(n); ui.save.disabled = n === 0; ui.publish.disabled = n > 0; } };
+const refreshSave = () => { if (ui) { const n = st!.session.dirty().length; ui.save.textContent = saveLabel(n); ui.save.disabled = n === 0; ui.publish.disabled = n > 0; ui.publish.title = n > 0 ? 'Save first' : 'Publish this page'; } };
 
+let seq = 0;
 export async function rerender(): Promise<void> {
   if (!st) return;
+  const mine = ++seq;
   const u = new URL(st.url);
   u.searchParams.set('issue', 'latest');
   const base = import.meta.env?.VITE_MAIN_SOURCE ?? 'local:/content';
   const page = await loadPage(u, { main: st.session.source(createSource(base)), make: createSource });
+  if (mine !== seq) return; // a newer render superseded this one
   st.page = page;
   st.show(page, { edit: st.editing });
   if (st.editing) await decorate();
@@ -91,7 +93,7 @@ async function decorate(): Promise<void> {
   const files = new Set(nodes.map((n) => n.dataset.file!).concat(page.file ? [`main:${page.file.path}`] : []));
   await Promise.all([...files].filter((f) => f.startsWith('main:') && !s.rights.has(f.slice(5))).map(async (f) => {
     try { const me = await s.api.me(f.slice(5)); s.rights.set(f.slice(5), me.rights ?? { layout: false, edit: false }); }
-    catch (e) { fail(e); s.rights.set(f.slice(5), { layout: false, edit: false }); }
+    catch (e) { fail(e); } // not cached: retried on the next render
   }));
   const pageRights = page.file ? s.rights.get(page.file.path) : undefined;
   renderExtra(pageRights);
@@ -153,16 +155,14 @@ function renderExtra(r: Rights | undefined) {
   const page = st!.page!;
   const sel: HTMLSelectElement = el('select', { title: 'Layout preset', onchange: withDoc((d) => setPreset(d, sel.value || null)) },
     ...['', ...Object.keys(PRESETS)].map((o) => el('option', { value: o, textContent: o || '(no preset)', selected: o === (page.layout ?? '') })));
-  const add = el('button', { type: 'button', textContent: '+ Panel', onclick: () => {
-    if (confirm('Add a story? (Cancel to include another file)')) {
-      void withDoc((d) => insert(d, d.blocks.length, { type: 'story', meta: { headline: 'New story' }, body: 'Write here.' }))();
-      return;
-    }
+  const addStory = el('button', { type: 'button', textContent: '+ Story', onclick: () =>
+    void withDoc((d) => insert(d, d.blocks.length, { type: 'story', meta: { headline: 'New story' }, body: 'Write here.' }))() });
+  const addInclude = el('button', { type: 'button', textContent: '+ Include', onclick: () => {
     const src = includeSrc(prompt('Path of the file to include (e.g. /carnival/index.md)') ?? '');
     if (src) void withDoc((d) => insert(d, d.blocks.length, { type: 'include', meta: { src }, body: '' }))();
     else fail(new Error('Not a valid path'));
   } });
-  x.append(sel, add);
+  x.append(sel, addStory, addInclude);
 }
 
 async function setEditing(on: boolean) {
@@ -184,8 +184,9 @@ export async function startEditMode(o: { token: string; show: Show; url: URL }):
     try { await st!.session.save(); } catch (e) { fail(e); }
     refreshSave();
   } });
-  const publish = el('button', { type: 'button', className: 'ed-only', textContent: 'Publish', title: 'Publish (Task 13)' });
+  const publish = el('button', { type: 'button', className: 'ed-only', textContent: 'Publish', title: 'Publish this page' });
   const out = el('button', { type: 'button', className: 'ed-only', textContent: 'Sign out', onclick: () => {
+    if (st!.session.dirty().length && !confirm('You have unsaved edits. Sign out and lose them?')) return;
     try { sessionStorage.removeItem(TOKEN_KEY); } catch { /* storage blocked */ }
     removeEventListener('beforeunload', guard);
     location.reload();

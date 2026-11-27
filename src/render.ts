@@ -13,7 +13,13 @@ const url = (u: string) => esc(safeUrl(u));
 export const slug = (s: string) =>
   s.normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '');
 
-const DISPLAY: [string, string[]][] = [['fit', ['clip']], ['image-pos', ['left', 'right', 'wrap-left', 'wrap-right', 'full']], ['columns', ['2', '3']]];
+/** Allowed values of the attribute-style display keys; the editor's selects use the same table. */
+export const DISPLAY_VALUES: Readonly<Record<string, readonly string[]>> = {
+  fit: ['grow', 'clip'],
+  'image-pos': ['top', 'left', 'right', 'wrap-left', 'wrap-right', 'full'],
+  columns: ['1', '2', '3'],
+};
+const DISPLAY = Object.entries(DISPLAY_VALUES);
 const displayAttrs = (meta: Record<string, string>) =>
   DISPLAY.map(([k, ok]) => (ok.includes(meta[k] ?? '') ? ` ${k}="${meta[k]}"` : '')).join('');
 
