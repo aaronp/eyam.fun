@@ -1,0 +1,42 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { errorMessage, includeSrc, isEditable, isTopLevel, moveDelta, panelRights, saveLabel } from './mode.ts';
+import { ApiError } from './api.ts';
+
+const rights = new Map([['index.md', { layout: true, edit: true }], ['x.md', { layout: false, edit: false }]]);
+
+test('only main: files with edit are editable', () => {
+  assert.equal(isEditable('main:index.md', rights), true);
+  assert.equal(isEditable('main:x.md', rights), false);
+  assert.equal(isEditable('main:unknown.md', rights), false);
+  assert.equal(isEditable('other:index.md', rights), false);
+  assert.equal(panelRights('other:index.md', rights), null);
+});
+
+test('layout ops only on the page file with layout right', () => {
+  const r = { layout: true, edit: true };
+  assert.equal(isTopLevel('main:index.md', 'index.md', r), true);
+  assert.equal(isTopLevel('main:a.md', 'index.md', r), false);
+  assert.equal(isTopLevel('main:index.md', 'index.md', { layout: false, edit: true }), false);
+  assert.equal(isTopLevel('main:index.md', undefined, r), false);
+});
+
+test('move buttons disabled at the ends', () => {
+  assert.deepEqual(moveDelta(0, 3), { up: false, down: true });
+  assert.deepEqual(moveDelta(2, 3), { up: true, down: false });
+  assert.deepEqual(moveDelta(0, 1), { up: false, down: false });
+});
+
+test('409 message names the path; other errors pass through', () => {
+  assert.equal(errorMessage(new ApiError(409, { error: 'conflict', path: 'index.md' })),
+    'Changed since you opened it: index.md. Reload to see the new version; your edits are kept until you leave the page.');
+  assert.equal(errorMessage(new ApiError(500, { error: 'boom' })), 'boom');
+  assert.equal(errorMessage('x'), 'x');
+});
+
+test('include path validation and save label', () => {
+  assert.equal(includeSrc(' /carnival/index.md '), '/carnival/index.md');
+  assert.equal(includeSrc('a/../b'), null);
+  assert.equal(includeSrc(''), null);
+  assert.equal(saveLabel(2), 'Save (2)');
+});

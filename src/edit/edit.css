@@ -1,0 +1,9 @@
+.ed-bar { position: fixed; right: 12px; bottom: 12px; z-index: 1000; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; max-width: calc(100vw - 24px);
+  padding: 8px 10px; background: #fff; color: #111; border: 1px solid #888; border-radius: 6px; font: 13px system-ui, sans-serif; box-shadow: 0 2px 10px #0004; }
+.ed-bar button, .ed-bar select { font: inherit; }
+.ed-bar .ed-err { flex-basis: 100%; color: #a00; }
+.ed-bar .ed-err:empty { display: none; }
+news-story.editable { outline: 1px dashed #06c; outline-offset: 2px; }
+.ed-ctl { position: absolute; top: 2px; right: 2px; z-index: 10; display: flex; gap: 2px; background: #fffe; padding: 1px 2px; border-radius: 3px; font: 13px system-ui, sans-serif; }
+.ed-ctl button { font: inherit; cursor: pointer; padding: 0 4px; }
+.ed-pop { position: absolute; top: 24px; right: 2px; z-index: 11; display: grid; grid-template-columns: auto auto; gap: 4px 8px; padding: 8px; background: #fff; color: #111; border: 1px solid #888; border-radius: 4px; box-shadow: 0 2px 8px #0004; font: 12px system-ui, sans-serif; }

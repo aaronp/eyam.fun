@@ -1,4 +1,204 @@
-import type { LoadedPage } from '../load.ts';
+import './edit.css';
+import { loadPage, type LoadedPage } from '../load.ts';
+import { createSource } from '../sources.ts';
+import { normalizePath } from '../routes.ts';
+import { PRESETS } from '../layout.ts';
+import { DISPLAY_KEYS, type Rights } from '../permissions.ts';
+import { ApiError, createApi, type Api } from './api.ts';
+import { EditSession, insert, move, remove, setDisplay, setPreset } from './model.ts';
+import type { Doc } from '../doc.ts';
 
-// Stub: Task 10 builds the real edit mode.
-export async function startEditMode(_o: { token: string; show: (page: LoadedPage, opts?: { edit?: boolean }) => void; url: URL }): Promise<void> {}
+type Show = (page: LoadedPage, opts?: { edit?: boolean }) => void;
+type PanelHook = (el: HTMLElement, file: string, index: number, rights: Rights) => void;
+
+const TOKEN_KEY = 'eyam-token';
+// allowed values per display key; '' = remove the key
+const CHOICES: Record<string, string[]> = {
+  size: ['lead', 'feature', 'column', 'brief'],
+  span: ['1', '2', '3', '4', '5', '6', '7', '8'],
+  rows: ['1', '2', '3'],
+  fit: ['clip', 'fill'],
+  'image-pos': ['top', 'left', 'right'],
+  columns: ['1', '2', '3'],
+};
+
+// ---- pure decisions (unit-tested) ----
+
+/** The panel's rights if it is an editable `main:` file, else null. */
+export const panelRights = (file: string, rights: ReadonlyMap<string, Rights>): Rights | null =>
+  file.startsWith('main:') ? (rights.get(file.slice(5)) ?? null) : null;
+
+export const isEditable = (file: string, rights: ReadonlyMap<string, Rights>): boolean => !!panelRights(file, rights)?.edit;
+
+/** A top-level block of the page file: layout ops apply only when the user has `layout` on it. */
+export const isTopLevel = (file: string, pageFile: string | undefined, rights: Rights | null | undefined): boolean =>
+  !!pageFile && !!rights?.layout && file === `main:${pageFile}`;
+
+export const moveDelta = (i: number, n: number): { up: boolean; down: boolean } => ({ up: i > 0, down: i < n - 1 });
+
+export const errorMessage = (e: unknown): string => {
+  if (e instanceof ApiError && e.status === 409) {
+    const path = (e.body as { path?: string } | null)?.path ?? 'a file';
+    return `Changed since you opened it: ${path}. Reload to see the new version; your edits are kept until you leave the page.`;
+  }
+  return e instanceof Error ? e.message : String(e);
+};
+
+export const saveLabel = (n: number): string => `Save (${n})`;
+
+/** A typed include path -> content-root path, or null if invalid. */
+export const includeSrc = (input: string): string | null => {
+  const p = normalizePath(input.trim());
+  return p && p !== '/' ? p : null;
+};
+
+// ---- state ----
+
+let st: { api: Api; session: EditSession; show: Show; url: URL; page: LoadedPage | null; editing: boolean; rights: Map<string, Rights> } | null = null;
+let hooks: PanelHook[] = [];
+let ui: { bar: HTMLElement; err: HTMLElement; save: HTMLButtonElement; publish: HTMLButtonElement; toggle: HTMLButtonElement; extra: HTMLElement } | null = null;
+
+export const session = (): EditSession => { if (!st) throw new Error('edit mode not started'); return st.session; };
+export const currentPage = (): LoadedPage | null => st?.page ?? null;
+export const onPanels = (fn: PanelHook): void => void hooks.push(fn);
+
+const shellEl = () => document.querySelector('newspaper-shell')!;
+const el = <K extends keyof HTMLElementTagNameMap>(tag: K, props: Partial<HTMLElementTagNameMap[K]> = {}, ...kids: (Node | string)[]): HTMLElementTagNameMap[K] => {
+  const e = Object.assign(document.createElement(tag), props);
+  e.append(...kids);
+  return e;
+};
+
+const fail = (e: unknown) => { if (ui) ui.err.textContent = errorMessage(e); console.error(e); };
+const refreshSave = () => { if (ui) { const n = st!.session.dirty().length; ui.save.textContent = saveLabel(n); ui.save.disabled = n === 0; ui.publish.disabled = n > 0; } };
+
+export async function rerender(): Promise<void> {
+  if (!st) return;
+  const u = new URL(st.url);
+  u.searchParams.set('issue', 'latest');
+  const base = import.meta.env?.VITE_MAIN_SOURCE ?? 'local:/content';
+  const page = await loadPage(u, { main: st.session.source(createSource(base)), make: createSource });
+  st.page = page;
+  st.show(page, { edit: st.editing });
+  if (st.editing) await decorate();
+  refreshSave();
+}
+
+async function decorate(): Promise<void> {
+  const s = st!, page = s.page!;
+  const shell = shellEl();
+  const nodes = [...shell.querySelectorAll<HTMLElement>('[data-file]')];
+  const files = new Set(nodes.map((n) => n.dataset.file!).concat(page.file ? [`main:${page.file.path}`] : []));
+  await Promise.all([...files].filter((f) => f.startsWith('main:') && !s.rights.has(f.slice(5))).map(async (f) => {
+    try { const me = await s.api.me(f.slice(5)); s.rights.set(f.slice(5), me.rights ?? { layout: false, edit: false }); }
+    catch (e) { fail(e); s.rights.set(f.slice(5), { layout: false, edit: false }); }
+  }));
+  const pageRights = page.file ? s.rights.get(page.file.path) : undefined;
+  renderExtra(pageRights);
+  const top = nodes.filter((n) => n.tagName === 'NEWS-STORY');
+  for (const n of nodes) {
+    const file = n.dataset.file!, index = Number(n.dataset.block);
+    const r = panelRights(file, s.rights);
+    if (r?.edit) {
+      n.classList.add('editable');
+      const ctl = el('span', { className: 'ed-ctl' });
+      if (n.tagName === 'NEWS-STORY') n.append(ctl);
+      else n.prepend(ctl);
+      for (const h of hooks) h(n, file, index, r);
+    }
+  }
+  if (!pageRights?.layout) return;
+  const mine = top.filter((n) => isTopLevel(n.dataset.file!, page.file?.path, pageRights));
+  mine.forEach((n, k) => layoutControls(n, Number(n.dataset.block), k, mine.length));
+}
+
+const withDoc = (fn: (d: Doc) => Doc) => async () => {
+  const path = st!.page!.file!.path;
+  try { st!.session.update(path, fn(await st!.session.doc(path))); await rerender(); } catch (e) { fail(e); }
+};
+
+function layoutControls(n: HTMLElement, i: number, k: number, count: number) {
+  const ctl = n.querySelector<HTMLElement>(':scope > .ed-ctl') ?? n.appendChild(el('span', { className: 'ed-ctl' }));
+  const { up, down } = moveDelta(k, count);
+  const b = (text: string, title: string, on: () => void, disabled = false) => ctl.append(el('button', { type: 'button', textContent: text, title, disabled, onclick: on }));
+  b('↑', 'Move up', withDoc((d) => move(d, i, -1)), !up);
+  b('↓', 'Move down', withDoc((d) => move(d, i, 1)), !down);
+  b('✕', 'Remove', () => { if (confirm('Remove this panel?')) void withDoc((d) => remove(d, i))(); });
+  b('⚙', 'Display', () => togglePop(n, i));
+}
+
+async function togglePop(n: HTMLElement, i: number) {
+  const old = n.querySelector('.ed-pop');
+  if (old) return old.remove();
+  const path = st!.page!.file!.path;
+  let doc: Doc;
+  try { doc = await st!.session.doc(path); } catch (e) { return fail(e); }
+  const meta = doc.blocks[i]?.block.meta ?? {};
+  const pop = el('div', { className: 'ed-pop' });
+  for (const key of DISPLAY_KEYS) {
+    const cur = meta[key] ?? '';
+    const opts = ['', ...(CHOICES[key] ?? [])];
+    if (!opts.includes(cur)) opts.push(cur);
+    const sel: HTMLSelectElement = el('select', { onchange: withDoc((d) => setDisplay(d, i, key, sel.value || null)) },
+      ...opts.map((o) => el('option', { value: o, textContent: o || '(default)', selected: o === cur })));
+    pop.append(el('label', { textContent: key }), sel);
+  }
+  n.append(pop);
+}
+
+function renderExtra(r: Rights | undefined) {
+  const x = ui!.extra;
+  x.replaceChildren();
+  if (!r?.layout) return;
+  const page = st!.page!;
+  const sel: HTMLSelectElement = el('select', { title: 'Layout preset', onchange: withDoc((d) => setPreset(d, sel.value || null)) },
+    ...['', ...Object.keys(PRESETS)].map((o) => el('option', { value: o, textContent: o || '(no preset)', selected: o === (page.layout ?? '') })));
+  const add = el('button', { type: 'button', textContent: '+ Panel', onclick: () => {
+    if (confirm('Add a story? (Cancel to include another file)')) {
+      void withDoc((d) => insert(d, d.blocks.length, { type: 'story', meta: { headline: 'New story' }, body: 'Write here.' }))();
+      return;
+    }
+    const src = includeSrc(prompt('Path of the file to include (e.g. /carnival/index.md)') ?? '');
+    if (src) void withDoc((d) => insert(d, d.blocks.length, { type: 'include', meta: { src }, body: '' }))();
+    else fail(new Error('Not a valid path'));
+  } });
+  x.append(sel, add);
+}
+
+async function setEditing(on: boolean) {
+  const s = st!;
+  s.editing = on;
+  ui!.toggle.setAttribute('aria-pressed', String(on));
+  ui!.bar.classList.toggle('on', on);
+  ui!.err.textContent = '';
+  for (const c of ui!.bar.querySelectorAll<HTMLElement>('.ed-only')) c.hidden = !on;
+  try { await rerender(); } catch (e) { fail(e); }
+}
+
+export async function startEditMode(o: { token: string; show: Show; url: URL }): Promise<void> {
+  const api = createApi(o.token);
+  st = { api, session: new EditSession(api), show: o.show, url: o.url, page: null, editing: false, rights: new Map() };
+  const toggle = el('button', { type: 'button', textContent: '✎ Edit', onclick: () => void setEditing(!st!.editing) });
+  const save = el('button', { type: 'button', className: 'ed-only', textContent: saveLabel(0), disabled: true, onclick: async () => {
+    ui!.err.textContent = '';
+    try { await st!.session.save(); } catch (e) { fail(e); }
+    refreshSave();
+  } });
+  const publish = el('button', { type: 'button', className: 'ed-only', textContent: 'Publish', title: 'Publish (Task 13)' });
+  const out = el('button', { type: 'button', className: 'ed-only', textContent: 'Sign out', onclick: () => {
+    try { sessionStorage.removeItem(TOKEN_KEY); } catch { /* storage blocked */ }
+    removeEventListener('beforeunload', guard);
+    location.reload();
+  } });
+  const extra = el('span', { className: 'ed-only' });
+  const err = el('div', { className: 'ed-err', role: 'alert' });
+  const bar = el('div', { className: 'ed-bar' }, toggle, extra, save, publish, out, err);
+  for (const c of bar.querySelectorAll<HTMLElement>('.ed-only')) c.hidden = true;
+  ui = { bar, err, save, publish, toggle, extra };
+  document.body.append(bar);
+  addEventListener('beforeunload', guard);
+}
+
+function guard(e: BeforeUnloadEvent) {
+  if (st?.session.dirty().length) e.preventDefault();
+}
