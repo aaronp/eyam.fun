@@ -34,6 +34,7 @@ test('source serves unsaved edits, else api.file; 404 is null; tags go to base',
   assert.equal(await src.get('a.md'), TEXT);
   assert.equal(await src.get('nope.md'), null);
   assert.equal(await src.get('a.md', 'v1'), 'tagged');
+  assert.equal(await s.source(memorySource({ 'games/x.json': '{}' })).get('games/x.json'), '{}'); // non-.md: base
   await src.get('a.md');
   assert.deepEqual(calls.file, ['a.md', 'nope.md']); // cached
   s.update('a.md', setPreset(await s.doc('a.md'), 'wide'));
@@ -102,11 +103,27 @@ test('successful save clears dirty and uses returned shas next time', async () =
   assert.equal((calls.save[1] as { baseSha: string }[])[0]!.baseSha, 'sha-a.md-1');
 });
 
+test('an untouched new page is saved only while a block continues on it', async () => {
+  const { api } = fakeApi({ 'a.md': TEXT });
+  const s = new EditSession(api);
+  const d = await s.doc('a.md');
+  s.create('news/x.md', newPageText('X'));
+  assert.deepEqual(s.dirty(), []); // created, not linked yet (or abandoned)
+  const link = (v: string) => setDisplay(d, 0, 'continued', v);
+  s.update('a.md', link('/news/x'));
+  assert.deepEqual(s.dirty(), ['a.md', 'news/x.md']);
+  s.update('a.md', link('/news/y')); // switched away
+  assert.deepEqual(s.dirty(), ['a.md']);
+  s.update('news/x.md', readDoc(newPageText('X') + 'more\n')); // edited: kept
+  assert.deepEqual(s.dirty(), ['a.md', 'news/x.md']);
+});
+
 test('create saves with baseSha null', async () => {
-  const { api, calls } = fakeApi({});
+  const { api, calls } = fakeApi({ 'a.md': TEXT });
   const s = new EditSession(api);
   s.create('new.md', newPageText('Hi'));
-  assert.deepEqual(s.dirty(), ['new.md']);
+  s.update('a.md', setDisplay(await s.doc('a.md'), 0, 'continued', '/new'));
+  assert.deepEqual(s.dirty(), ['new.md', 'a.md']);
   assert.equal(await s.source(memorySource({})).get('new.md'), '---\ntitle: Hi\n---\n\n--- story\nheadline: Hi\n---\nWrite here.\n');
   await s.save();
   assert.equal((calls.save[0] as { baseSha: null }[])[0]!.baseSha, null);

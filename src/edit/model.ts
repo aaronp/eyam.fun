@@ -1,9 +1,9 @@
 import type { ContentSource } from '../sources.ts';
-import type { Block } from '../parse.ts';
+import { parseFile, type Block } from '../parse.ts';
 import { editBlock, readDoc, setHeadKey, writeDoc, type Doc } from '../doc.ts';
 import { ApiError, type Api } from './api.ts';
 
-interface Entry { orig: string | null; sha: string | null; text: string }
+interface Entry { orig: string | null; sha: string | null; text: string; made?: string }
 
 export const newPageText = (title: string): string =>
   `---\ntitle: ${title}\n---\n\n--- story\nheadline: ${title}\n---\nWrite here.\n`;
@@ -36,7 +36,8 @@ export class EditSession {
   source(base: ContentSource): ContentSource {
     return {
       url: (path, tag) => base.url(path, tag),
-      get: async (path, tag) => (tag === undefined ? ((await this.load(path))?.text ?? null) : base.get(path, tag)),
+      // only .md is editable (and /api/file serves only .md): data files like games/*.json read from base
+      get: async (path, tag) => (tag === undefined && path.endsWith('.md') ? ((await this.load(path))?.text ?? null) : base.get(path, tag)),
     };
   }
 
@@ -53,13 +54,18 @@ export class EditSession {
   }
 
   create(path: string, text: string): void {
-    const e = { orig: null, sha: null, text };
+    const e = { orig: null, sha: null, text, made: text };
     this.entries.set(path, e);
     this.loads.set(path, Promise.resolve(e));
   }
 
+  /** Changed files. A page made by "New page…" and left untouched counts only while some block continues on it. */
   dirty(): string[] {
-    return [...this.entries].filter(([, e]) => e.text !== e.orig).map(([p]) => p);
+    const linked = (path: string) => {
+      const site = `/${path.slice(0, -'.md'.length)}`;
+      return [...this.entries.values()].some((e) => parseFile(e.text).blocks.some((b) => b.meta.continued === site));
+    };
+    return [...this.entries].filter(([p, e]) => e.text !== e.orig && !(e.text === e.made && !linked(p))).map(([p]) => p);
   }
 
   async save(): Promise<void> {
