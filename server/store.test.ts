@@ -106,7 +106,7 @@ test('githubStore commit checks expectations at the head commit', async () => {
   const handler = (m: string, url: string) => contents(url) ?? commitHandler(200)(m, url);
   const bad = fake(handler);
   const s = githubStore({ repo: 'o/r', token: 'T', fetch: bad.f });
-  await assert.rejects(s.commit([{ path: 'a.md', bytes: enc('y') }], 'm', undefined, { 'a.md': 'S0' }), StoreConflict);
+  await assert.rejects(s.commit([{ path: 'a.md', bytes: enc('y') }], 'm', undefined, { 'a.md': 'S0' }), (e: any) => e instanceof StoreConflict && e.path === 'a.md');
   await assert.rejects(s.commit([{ path: 'a.md', bytes: enc('y') }], 'm', undefined, { 'a.md': null }), StoreConflict);
   await assert.rejects(s.commit([{ path: 'n.md', bytes: enc('y') }], 'm', undefined, { 'n.md': 'S0' }), StoreConflict);
   assert.ok(!bad.calls.some((c) => c.method !== 'GET'), 'nothing written');

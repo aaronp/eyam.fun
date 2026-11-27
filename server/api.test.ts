@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { checkPath, handle } from './api.ts';
-import { devRoutes, type Env } from './auth.ts';
+import { devRoutes, signDev, type Env } from './auth.ts';
 import { blobSha, StoreConflict, type Store } from './store.ts';
 
 const env: Env = { DEV_AUTH: '1', ADMIN_CLAIM: 'role:admin' };
@@ -9,6 +9,7 @@ const enc = (s: string) => new TextEncoder().encode(s);
 const DAY = '---\ntitle: Day\n---\n--- story\nheadline: H\n---\nbody\n';
 
 function memStore(init: Record<string, string> = {}) {
+  const reads: string[] = [];
   const files = new Map<string, Uint8Array>(Object.entries(init).map(([k, v]) => [k, enc(v)]));
   const commits: { files: { path: string; bytes: Uint8Array }[]; message: string }[] = [];
   let fail: Error | undefined;
@@ -16,6 +17,7 @@ function memStore(init: Record<string, string> = {}) {
   const store: Store = {
     local: false,
     async read(p) {
+      reads.push(p);
       const b = files.get(p);
       return b ? { bytes: b, sha: await blobSha(b) } : null;
     },
@@ -23,14 +25,14 @@ function memStore(init: Record<string, string> = {}) {
       if (fail) throw fail;
       before?.();
       for (const [p, s] of Object.entries(expect))
-        if ((files.has(p) ? await blobSha(files.get(p)!) : null) !== s) throw new StoreConflict(p);
+        if ((files.has(p) ? await blobSha(files.get(p)!) : null) !== s) throw new StoreConflict('changed', p);
       commits.push({ files: fs, message });
       for (const f of fs) files.set(f.path, f.bytes);
       return `c${commits.length}`;
     },
     async hasBranch() { return true; },
   };
-  return { store, files, commits, failWith: (e: Error) => (fail = e), beforeCommit: (f: () => void) => (before = f) };
+  return { store, files, commits, reads, failWith: (e: Error) => (fail = e), beforeCommit: (f: () => void) => (before = f) };
 }
 const fixture = () => memStore({
   'index.md': '---\ncan-layout: role:editor\n---\n',
@@ -171,14 +173,18 @@ test('StoreConflict from commit → 409', async () => {
   const m = fixture();
   m.failWith(new StoreConflict('moved'));
   const r = await save(m.store, 'admin', [{ path: 'carnival/day.md', text: 'x', baseSha: await sha(DAY) }]);
-  assert.equal(r.status, 409);
+  assert.deepEqual(r.body, { error: 'changed since you opened it', path: 'carnival/day.md' }); // PATCH-time: first path
   m.failWith(new Error('boom'));
   const err = console.error;
   console.error = () => {};
   try { assert.equal((await save(m.store, 'admin', [{ path: 'carnival/day.md', text: 'x', baseSha: await sha(DAY) }])).status, 500); } finally { console.error = err; }
 });
 
-const upload = (store: Store, as: string, q: string, type = 'image/jpeg', body: BodyInit = new Uint8Array([1, 2, 3])) =>
+const MAGIC: Record<string, number[]> = {
+  'image/jpeg': [0xff, 0xd8, 0xff, 1], 'image/png': [0x89, 0x50, 0x4e, 0x47, 1],
+  'image/webp': [...enc('RIFF'), 0, 0, 0, 0, ...enc('WEBP')],
+};
+const upload = (store: Store, as: string, q: string, type = 'image/jpeg', body: BodyInit = new Uint8Array(MAGIC[type] ?? [1, 2, 3])) =>
   call(store, as, `/api/upload?${q}`, { method: 'POST', headers: { 'content-type': type }, body });
 
 test('upload naming skips existing -1', async () => {
@@ -187,10 +193,11 @@ test('upload naming skips existing -1', async () => {
   const r = await upload(m.store, 'category:carnival', 'page=carnival/day.md&slug=parade');
   assert.equal(r.status, 200, JSON.stringify(r.body));
   assert.deepEqual(r.body, { path: 'carnival/images/parade-2.jpg' });
-  assert.deepEqual([...m.commits[0]!.files[0]!.bytes], [1, 2, 3]);
+  assert.deepEqual([...m.commits[0]!.files[0]!.bytes], MAGIC['image/jpeg']);
   assert.equal(m.commits[0]!.message, 'Upload carnival/images/parade-2.jpg (dev-category:carnival)');
   const root = await upload(m.store, 'admin', 'page=index.md&slug=x', 'image/png');
   assert.deepEqual(root.body, { path: 'images/x-1.png' });
+  assert.deepEqual((await upload(m.store, 'admin', 'page=index.md&slug=w', 'image/webp')).body, { path: 'images/w-1.webp' });
 });
 
 test('upload without can-edit → 403; bad input → 400/413/415', async () => {
@@ -203,6 +210,10 @@ test('upload without can-edit → 403; bad input → 400/413/415', async () => {
   assert.equal((await upload(m.store, 'admin', 'page=../index.md&slug=x')).status, 400);
   assert.equal((await upload(m.store, 'admin', 'page=index.md&slug=x', 'image/jpeg', new Uint8Array(2 * 1024 * 1024 + 1))).status, 413);
   assert.equal((await upload(m.store, 'admin', 'page=index.md&slug=x', 'image/jpeg', new Uint8Array(0))).status, 400);
+  assert.equal((await upload(m.store, 'admin', 'page=index.md&slug=x', 'image/png', new Uint8Array(MAGIC['image/jpeg']!))).status, 415);
+  assert.equal((await upload(m.store, 'admin', 'page=index.md&slug=x', 'image/webp', enc('RIFF0000WEBX'))).status, 415);
+  for (let n = 1; n <= 50; n++) m.files.set(`images/full-${n}.jpg`, new Uint8Array([1]));
+  assert.equal((await upload(m.store, 'admin', 'page=index.md&slug=full')).status, 409);
   assert.equal(m.commits.length, 0);
 });
 
@@ -210,7 +221,7 @@ test('file changed between read and commit → 409, nothing committed', async ()
   const m = fixture();
   m.beforeCommit(() => m.files.set('carnival/day.md', enc('someone else')));
   const r = await save(m.store, 'admin', [{ path: 'carnival/day.md', text: 'mine', baseSha: await sha(DAY) }]);
-  assert.equal(r.status, 409);
+  assert.deepEqual(r.body, { error: 'changed since you opened it', path: 'carnival/day.md' });
   assert.equal(m.commits.length, 0);
   assert.equal(new TextDecoder().decode(m.files.get('carnival/day.md')), 'someone else');
 });
@@ -227,4 +238,24 @@ test('upload lost name race retries with next n, gives up after 3', async () => 
   k = 0;
   assert.equal((await upload(m.store, 'admin', 'page=index.md&slug=y')).status, 409);
   assert.equal(m.commits.length, 1);
+});
+
+test('permission metadata is read once per request', async () => {
+  const m = fixture();
+  const files = await Promise.all(['a', 'b', 'c'].map(async (n) => {
+    m.files.set(`carnival/${n}.md`, enc(DAY));
+    return { path: `carnival/${n}.md`, text: DAY.replace('body', 'x'), baseSha: await sha(DAY) };
+  }));
+  assert.equal((await save(m.store, 'category:carnival', files)).status, 200);
+  assert.equal(m.reads.filter((p) => p === 'carnival/index.md').length, 1);
+  assert.equal(m.reads.filter((p) => p === 'index.md').length, 1);
+});
+
+test('newlines in sub are stripped from commit messages', async () => {
+  const m = fixture();
+  const tok = await signDev({ role: 'admin' }, 'evil\r\nSigned-off-by: x', 'eyam-fun', '1h');
+  const res = await handle(new Request('http://x/api/save', { method: 'POST', headers: { authorization: `Bearer ${tok}` },
+    body: JSON.stringify({ files: [{ path: 'n.md', text: 'x', baseSha: null }] }) }), env, m.store);
+  assert.equal(res.status, 200);
+  assert.equal(m.commits[0]!.message, 'Edit n.md (evil Signed-off-by: x)');
 });

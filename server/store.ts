@@ -10,11 +10,13 @@ export interface Store {
   local: boolean;
 }
 export type Expectations = Record<string, string | null>;
-export class StoreConflict extends Error {}
+export class StoreConflict extends Error {
+  constructor(message: string, readonly path?: string) { super(message); }
+}
 
 async function checkExpect(expect: Expectations, read: (path: string) => Promise<Stored | null>) {
   for (const [path, sha] of Object.entries(expect))
-    if (((await read(path))?.sha ?? null) !== sha) throw new StoreConflict(`changed: ${path}`);
+    if (((await read(path))?.sha ?? null) !== sha) throw new StoreConflict(`changed: ${path}`, path);
 }
 
 export const text = (s: Stored): string => new TextDecoder().decode(s.bytes);

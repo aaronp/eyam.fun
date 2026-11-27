@@ -13,6 +13,15 @@ const MAX_SAVE_BODY = MAX_FILES * MAX_FILE * 2 + 64 * 1024;
 const MAX_IMAGE = 2 * 1024 * 1024;
 const IMAGE_TYPES: Record<string, string> = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp' };
 const SLUG = /^[a-z0-9-]{1,60}$/;
+const MAX_NAME_PROBES = 50;
+const MAGIC: Record<string, (b: Uint8Array) => boolean> = {
+  jpg: (b) => b[0] === 0xff && b[1] === 0xd8 && b[2] === 0xff,
+  png: (b) => b[0] === 0x89 && b[1] === 0x50 && b[2] === 0x4e && b[3] === 0x47,
+  webp: (b) => ascii(b, 0, 4) === 'RIFF' && ascii(b, 8, 12) === 'WEBP',
+};
+const ascii = (b: Uint8Array, from: number, to: number) => String.fromCharCode(...b.subarray(from, to));
+// sub goes into commit messages; keep it on one line
+const who = (sub: string) => sub.replace(/[\r\n]+/g, ' ');
 
 type Need = 'layout' | 'edit';
 const json = (body: unknown, status = 200) => Response.json(body, { status });
@@ -53,9 +62,14 @@ async function readCapped(req: Request, max: number): Promise<Uint8Array> {
   return out;
 }
 
-const metaReader = (store: Store): ReadMeta => async (p) => {
-  const s = await store.read(p);
-  return s ? parseFile(text(s)).meta : null;
+// Memoised per request: rightsFor/canCreate over many files re-read the same index.md chain (subrequest limit).
+const metaReader = (store: Store): ReadMeta => {
+  const seen = new Map<string, ReturnType<ReadMeta>>();
+  return (p) => {
+    let m = seen.get(p);
+    if (!m) seen.set(p, (m = store.read(p).then((s) => (s ? parseFile(text(s)).meta : null))));
+    return m;
+  };
 };
 
 export async function handle(req: Request, env: Env, store: Store): Promise<Response> {
@@ -141,7 +155,13 @@ async function save({ req, env, store, user, readMeta }: Ctx) {
 
   // The store re-checks baseShas at the head it commits on, so a write since our read → StoreConflict → 409.
   const expect = Object.fromEntries(files.map((f) => [f.path, f.baseSha]));
-  const commit = await store.commit(files.map(({ path, bytes }) => ({ path, bytes })), `Edit ${files.map((f) => f.path).join(', ')} (${user.sub})`, undefined, expect);
+  let commit: string;
+  try {
+    commit = await store.commit(files.map(({ path, bytes }) => ({ path, bytes })), `Edit ${files.map((f) => f.path).join(', ')} (${who(user.sub)})`, undefined, expect);
+  } catch (e) {
+    if (e instanceof StoreConflict) return fail(409, 'changed since you opened it', { path: e.path ?? files[0]!.path });
+    throw e;
+  }
   return json({ commit, files: await Promise.all(files.map(async (f) => ({ path: f.path, sha: await blobSha(f.bytes) }))) });
 }
 
@@ -157,6 +177,7 @@ async function upload({ req, url, env, store, user, readMeta }: Ctx) {
 
   const bytes = await readCapped(req, MAX_IMAGE);
   if (bytes.length === 0) return fail(400, 'empty body');
+  if (!MAGIC[ext]!(bytes)) return fail(415, 'file is not the image type it claims');
 
   const dir = [...page.split('/').slice(0, -1), 'images'].join('/');
   // First free n; the commit expects the name to be absent, and a lost race retries with the next free n.
@@ -164,13 +185,13 @@ async function upload({ req, url, env, store, user, readMeta }: Ctx) {
   for (let attempt = 0; attempt < 3; attempt++) {
     let path: string | null;
     for (;; n++) {
-      if (n > 1000) return fail(409, 'too many images with this name');
+      if (n > MAX_NAME_PROBES) return fail(409, 'too many images with this name');
       path = checkPath(`${dir}/${slug}-${n}.${ext}`, 'image');
       if (!path || path.split('/').slice(0, -1).join('/') !== dir) return fail(400, 'bad image path');
       if (!(await store.read(path))) break;
     }
     try {
-      await store.commit([{ path, bytes }], `Upload ${path} (${user.sub})`, undefined, { [path]: null });
+      await store.commit([{ path, bytes }], `Upload ${path} (${who(user.sub)})`, undefined, { [path]: null });
       return json({ path });
     } catch (e) {
       if (!(e instanceof StoreConflict)) throw e;
