@@ -35,8 +35,12 @@ export function readDoc(text: string): Doc {
 export const writeDoc = (d: Doc): string =>
   d.head + d.blocks.map((b) => b.raw ?? serialiseBlock(b.block)).join('');
 
+// A body line that looks like a block divider would split on re-parse: escape it (Markdown shows the literal dashes).
+// Meta values are single-line: CR/LF become a space.
 export const serialiseBlock = (b: Block): string =>
-  `--- ${b.type}\n` + Object.entries(b.meta).map(([k, v]) => `${k}: ${v}\n`).join('') + `---\n${b.body}\n\n`;
+  `--- ${b.type}\n` +
+  Object.entries(b.meta).map(([k, v]) => `${k}: ${v.replace(/[\r\n]+/g, ' ')}\n`).join('') +
+  `---\n${b.body.split('\n').map((l) => (BLOCK.test(l.trimEnd()) ? `\\${l}` : l)).join('\n')}\n\n`;
 
 export function setHeadKey(head: string, key: string, value: string | null): string {
   const lines = head.split(/(?<=\n)/);
@@ -49,7 +53,10 @@ export function setHeadKey(head: string, key: string, value: string | null): str
   const eol = /\r\n$/.test(lines[0]) ? '\r\n' : '\n';
   const line = value === null ? [] : [`${key}: ${value}${eol}`];
   if (at >= 0) lines.splice(at, 1, ...line);
-  else lines.splice(end, 0, ...line);
+  else {
+    if (end === lines.length && end > 0 && !lines[end - 1]!.endsWith('\n')) lines[end - 1] += eol;
+    lines.splice(end, 0, ...line);
+  }
   return lines.join('');
 }
 
