@@ -94,22 +94,26 @@ test('routes and other sources', async () => {
 test('live fallback', async () => {
   weatherCalls.length = 0;
   const p = await load('/weather');
-  assert.equal(p.blocks[0]?.body, 'Sunny');
-  assert.deepEqual(p.blocks[0]?.file, { source: 'weather', path: 'parts/b.md', version: undefined });
-  assert.equal(p.asset(p.blocks[0]!.file, 'img.png'), 'w:/HEAD/parts/img.png');
+  const part = p.blocks[0]!.parts![0]!.parts![0]!;
+  assert.equal(part.body, 'Sunny');
+  assert.deepEqual(part.file, { source: 'weather', path: 'parts/b.md', version: undefined });
+  assert.equal(p.asset(part.file, 'img.png'), 'w:/HEAD/parts/img.png');
   assert.deepEqual(weatherCalls, ['today.md@live', 'today.md@undefined', 'parts/b.md@undefined']);
 });
 
 test('include relative and pinned', async () => {
-  assert.equal((await load('/news')).blocks[0]?.body, 'Part A live');
-  assert.equal((await load('/news?issue=T')).blocks[0]?.body, 'Part A at T');
+  const a = (await load('/news')).blocks[0]!;
+  assert.equal(a.type, 'include');
+  assert.equal(a.parts![0]!.body, 'Part A live');
+  assert.equal(a.included!.path, 'news/parts/a.md');
+  assert.equal((await load('/news?issue=T')).blocks[0]!.parts![0]!.body, 'Part A at T');
 });
 
 test('page issue pin re-reads the page at the pin', async () => {
   const p = await load('/pin');
   assert.equal(p.title, 'Pin at X');
-  assert.equal(p.blocks[0]?.body, 'Pin part at X');
-  assert.deepEqual(p.blocks[0]?.file, { source: 'main', path: 'pin/parts/a.md', version: 'X' });
+  assert.equal(p.blocks[0]!.parts![0]!.body, 'Pin part at X');
+  assert.deepEqual(p.blocks[0]!.parts![0]!.file, { source: 'main', path: 'pin/parts/a.md', version: 'X' });
   assert.equal((await load('/gone')).status, 'not-found');
 });
 
@@ -122,8 +126,9 @@ test('include loop', async () => {
   const p = await load('/a');
   assert.equal(p.status, 'ok');
   assert.equal(p.blocks.length, 1);
-  assert.equal(p.blocks[0]?.type, 'placeholder');
-  assert.match(p.blocks[0]!.meta.message!, /loop/);
+  const loop = p.blocks[0]!.parts![0]!;
+  assert.equal(loop.type, 'placeholder');
+  assert.match(loop.meta.message!, /loop/);
 });
 
 test('teaser', async () => {
@@ -189,4 +194,11 @@ test('section and route paths are normalised', async () => {
   const p = await loadPage(new URL('https://x.test/'), { main: memorySource({ 'paper.md': paper, 'index.md': 'Hi' }), make: opts.make });
   assert.deepEqual(p.paper?.sections, [{ name: 'News', path: '/news' }]);
   assert.deepEqual(Object.keys(p.paper!.routes), ['/sport']);
+});
+
+test('page file and block indexes', async () => {
+  const p = await load('/news');
+  assert.deepEqual(p.file, { source: 'main', path: 'news/index.md', version: 'live' });
+  assert.equal(p.blocks[0]!.index, 0);
+  assert.equal(p.blocks[0]!.parts![0]!.index, 0);
 });

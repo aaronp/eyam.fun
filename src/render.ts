@@ -68,7 +68,7 @@ export const blockRenderers: Record<string, BlockRenderer> = {
 };
 export const pageRenderers: Record<string, (page: LoadedPage) => string> = {};
 
-export function renderPage(page: LoadedPage): string {
+export function renderPage(page: LoadedPage, opts: { edit?: boolean } = {}): string {
   const wrap = (inner: string) => `<news-page name="${esc(page.title)}"><news-story>${inner}</news-story></news-page>`;
   if (page.status !== 'ok') {
     const head = page.status === 'not-found' ? 'Page not found' : page.status === 'no-issue' ? 'Issue not found' : 'Something went wrong';
@@ -79,20 +79,41 @@ export function renderPage(page: LoadedPage): string {
     return r ? r(page) : wrap(ph(`Unknown renderer: ${page.renderer}`));
   }
   const ps = placements(page.blocks, page.style, page.layout);
-  const href = (p: string) => withParams(p, page.search);
   const used = new Set<string>();
-  const stories = page.blocks.map((b, i) => {
-    const placement = ps[i]!;
-    let id = '';
-    if (b.type === 'story') {
-      const base = /^[\w-]+$/.test(b.meta.id ?? '') ? b.meta.id! : slug(b.meta.headline ?? '');
-      id = base;
-      for (let n = 2; id && used.has(id); n++) id = `${base}-${n}`;
-      used.add(id);
-    }
-    const r = Object.hasOwn(blockRenderers, b.type) ? blockRenderers[b.type]! : undefined;
-    const inner = r ? r(b, { page, placement, href, id }) : ph(`Unknown block: ${b.type}`);
-    return `<news-story${id ? ` id="${esc(id)}"` : ''}${b.type === 'story' ? displayAttrs(b.meta) : ''} size="${placement.size}" span="${placement.span}" rows="${placement.rows}" data-type="${esc(b.type)}">${inner}</news-story>`;
-  });
-  return `<news-page name="${esc(page.title)}">${stories.join('')}</news-page>`;
+  return `<news-page name="${esc(page.title)}">${page.blocks.map((b, i) => renderPanel(b, ps[i]!, page, opts, used)).join('')}</news-page>`;
+}
+
+const edAttrs = (f: { source: string; path: string }, index: number) => ` data-file="${esc(`${f.source}:${f.path}`)}" data-block="${index}"`;
+
+/** A story's anchor id: explicit `id` or the headline slug, made unique across the page via `used`. */
+function storyId(b: ResolvedBlock, used: Set<string>): string {
+  if (b.type !== 'story') return '';
+  const base = /^[\w-]+$/.test(b.meta.id ?? '') ? b.meta.id! : slug(b.meta.headline ?? '');
+  let id = base;
+  for (let n = 2; id && used.has(id); n++) id = `${base}-${n}`;
+  used.add(id);
+  return id;
+}
+
+/** Inner HTML of one block; an include stacks its parts (recursively) as `.part`s. */
+function renderInner(b: ResolvedBlock, placement: Placement, page: LoadedPage, href: (p: string) => string, used: Set<string>, edit: boolean, id: string): string {
+  if (b.type === 'include' && b.parts) {
+    const from = b.included ?? b.file;
+    return b.parts.map((part) => {
+      const pid = storyId(part, used);
+      return `<div class="part"${pid ? ` id="${esc(pid)}"` : ''}${edit ? edAttrs(from, part.index) : ''}>${renderInner(part, placement, page, href, used, edit, pid)}</div>`;
+    }).join('');
+  }
+  const r = Object.hasOwn(blockRenderers, b.type) ? blockRenderers[b.type]! : undefined;
+  return r ? r(b, { page, placement, href, id }) : ph(`Unknown block: ${b.type}`);
+}
+
+export function renderPanel(b: ResolvedBlock, placement: Placement, page: LoadedPage, opts: { edit?: boolean } = {}, used: Set<string> = new Set()): string {
+  const href = (p: string) => withParams(p, page.search);
+  const edit = !!opts.edit;
+  const id = storyId(b, used);
+  const isInclude = b.type === 'include' && !!b.parts;
+  let inner = renderInner(b, placement, page, href, used, edit, id);
+  if (isInclude && b.meta.fit === 'clip') inner += clipActions(b, { page, placement, href });
+  return `<news-story${id ? ` id="${esc(id)}"` : ''}${b.type === 'story' || isInclude ? displayAttrs(b.meta) : ''} size="${placement.size}" span="${placement.span}" rows="${placement.rows}" data-type="${esc(b.type)}"${edit ? edAttrs(b.file, b.index) : ''}>${inner}</news-story>`;
 }

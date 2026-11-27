@@ -5,7 +5,7 @@ import { renderMarkdown, safeUrl, esc } from './markdown.ts';
 import { renderPage, slug } from './render.ts';
 
 const file = { source: 'main', path: 'news/index.md' };
-const blk = (type: string, meta: Record<string, string>, body = '', extra: Partial<ResolvedBlock> = {}): ResolvedBlock => ({ type, meta, body, file, ...extra });
+const blk = (type: string, meta: Record<string, string>, body = '', extra: Partial<ResolvedBlock> = {}): ResolvedBlock => ({ type, meta, body, file, index: 0, ...extra });
 const page = (blocks: ResolvedBlock[], o: Partial<LoadedPage> = {}): LoadedPage => ({
   status: 'ok', path: '/news', search: new URLSearchParams(), style: 'broadsheet', title: 'News', section: 0,
   blocks, asset: (_f, p) => '/content/' + p, ...o,
@@ -102,4 +102,20 @@ test('clip panel actions: Open goes to continued page, else anchor', () => {
   assert.ok(a.includes('class="open" href="/news#h"'));
   assert.ok(!renderPage(page([blk('story', { headline: 'H' }, 'a')])).includes('read-more'));
   assert.ok(a.includes('aria-expanded="false"') && /<\/div><div class="clip-actions">/.test(a));
+});
+
+test('include renders as one panel with stacked parts', () => {
+  const inc = blk('include', { fit: 'clip', span: '3' }, '', { index: 0, included: { source: 'main', path: 'p.md' },
+    parts: [blk('story', { headline: 'A' }, 'a', { index: 0 }), blk('story', { headline: 'B' }, 'b', { index: 1 })] });
+  const h = renderPage(page([inc]), { edit: true });
+  assert.equal(h.match(/<news-story /g)!.length, 1);
+  assert.equal(h.match(/class="part"/g)!.length, 2);
+  assert.ok(h.includes('data-file="main:p.md" data-block="1"'));
+  assert.ok(!renderPage(page([inc])).includes('data-file'));
+});
+
+test('story ids stay unique across include parts', () => {
+  const s = () => blk('story', { headline: 'Same' }, 'x');
+  const h = renderPage(page([s(), blk('include', {}, '', { parts: [s()] })]));
+  assert.ok(h.includes('id="same"') && h.includes('id="same-2"'));
 });

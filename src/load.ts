@@ -9,6 +9,11 @@ export const STYLES: readonly Style[] = ['broadsheet', 'tabloid', 'gazette', 'di
 export interface FileRef { source: string; path: string; version?: string }
 export interface ResolvedBlock extends Block {
   file: FileRef;
+  /** Position in its own file's parsed blocks (for placeholders: the entry that failed). */
+  index: number;
+  /** include only: the included file's resolved blocks, and the file as served. */
+  parts?: ResolvedBlock[];
+  included?: FileRef;
   data?: string | null;
   link?: { headline: string; summary: string; href: string; label: string };
 }
@@ -20,7 +25,7 @@ export interface LoadedPage {
   status: 'ok' | 'not-found' | 'no-issue' | 'error'; message?: string;
   path: string; search: URLSearchParams; paper?: Paper; style: Style;
   title: string; layout?: string; renderer?: string; section: number;
-  blocks: ResolvedBlock[]; asset: (file: FileRef, p: string) => string;
+  file?: FileRef; blocks: ResolvedBlock[]; asset: (file: FileRef, p: string) => string;
 }
 
 const MAX_DEPTH = 4;
@@ -29,7 +34,7 @@ const map = (v: Meta[string] | undefined) => (typeof v === 'object' ? v : {});
 const isStyle = (s: string | null | undefined): s is Style => STYLES.includes(s as Style);
 const keyOf = (f: FileRef) => `${f.source}|${f.path}|${f.version}`;
 const messageOf = (e: unknown) => (e instanceof Error ? e.message : String(e));
-const placeholder = (message: string, file: FileRef): ResolvedBlock => ({ type: 'placeholder', meta: { message }, body: '', file });
+const placeholder = (message: string, file: FileRef, index: number): ResolvedBlock => ({ type: 'placeholder', meta: { message }, body: '', file, index });
 
 export async function loadPage(
   url: URL,
@@ -171,33 +176,36 @@ export async function loadPage(
 
   const expand = async (list: Block[], file: FileRef, depth: number, visited: ReadonlySet<string>): Promise<ResolvedBlock[]> => {
     const out: ResolvedBlock[] = [];
-    for (const b of list) {
+    for (const [i, b] of list.entries()) {
       const src = b.meta.src;
       try {
         if (src && /^https?:\/\//.test(src)) {
-          out.push(placeholder(`Unsupported: ${src}`, file));
+          out.push(placeholder(`Unsupported: ${src}`, file, i));
         } else if (b.type === 'include' && src) {
           const f = refFile(file, src);
           if (depth >= MAX_DEPTH || visited.has(keyOf(f))) {
-            out.push(placeholder(`Include loop: ${src}`, file));
+            out.push(placeholder(`Include loop: ${src}`, file, i));
             continue;
           }
           const text = await read(f);
-          if (text === null) out.push(placeholder(`Missing: ${src}`, file));
-          else out.push(...(await expand(parseFile(text).blocks, served(f), depth + 1, new Set(visited).add(keyOf(f)))));
+          if (text === null) out.push(placeholder(`Missing: ${src}`, file, i));
+          else {
+            const included = served(f);
+            out.push({ ...b, file, index: i, included, parts: await expand(parseFile(text).blocks, included, depth + 1, new Set(visited).add(keyOf(f))) });
+          }
         } else if (b.type === 'teaser' && src) {
           const link = await linkTo(src);
-          out.push(link ? { ...b, file, link } : placeholder(`Missing: ${src}`, file));
+          out.push(link ? { ...b, file, index: i, link } : placeholder(`Missing: ${src}`, file, i));
         } else if (b.type === 'story' && b.meta.continued) {
           const link = await linkTo(b.meta.continued);
-          out.push(link ? { ...b, file, link } : { ...b, file });
+          out.push(link ? { ...b, file, index: i, link } : { ...b, file, index: i });
         } else if (src) {
-          out.push({ ...b, file, data: await read(refFile(file, src)) });
+          out.push({ ...b, file, index: i, data: await read(refFile(file, src)) });
         } else {
-          out.push({ ...b, file });
+          out.push({ ...b, file, index: i });
         }
       } catch (e) {
-        out.push(placeholder(messageOf(e), file));
+        out.push(placeholder(messageOf(e), file, i));
       }
     }
     return out;
@@ -209,6 +217,7 @@ export async function loadPage(
     title: str(meta.title) || paper.sections[page.section]?.name || paper.name,
     layout: str(meta.layout) || undefined,
     renderer: str(meta.renderer) || undefined,
+    file: found.file,
     blocks: await expand(blocks, found.file, 0, new Set([keyOf(found.file)])),
   };
 }
