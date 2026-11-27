@@ -32,8 +32,15 @@ export function readDoc(text: string): Doc {
   return { head, blocks };
 }
 
-export const writeDoc = (d: Doc): string =>
-  d.head + d.blocks.map((b) => b.raw ?? serialiseBlock(b.block)).join('');
+// Untouched docs join verbatim. After a move/insert/remove: a piece without a final newline gets the file's
+// line ending before the next piece, and a raw prose lead that is no longer first is serialised as a block.
+export function writeDoc(d: Doc): string {
+  const raws = d.blocks.map((b, k) => (b.raw !== null && (k === 0 || BLOCK.test(bare(b.raw.split('\n', 1)[0]!))) ? b.raw : null));
+  const first = [d.head, ...raws].join('').split('\n', 1)[0]!;
+  const eol = first.endsWith('\r') ? '\r\n' : '\n';
+  const pieces = [d.head, ...raws.map((r, k) => r ?? serialiseBlock(d.blocks[k]!.block))];
+  return pieces.map((p, k) => (p && k < pieces.length - 1 && !p.endsWith('\n') ? p + eol : p)).join('');
+}
 
 // A body line that looks like a block divider would split on re-parse: escape it (Markdown shows the literal dashes).
 // Meta values are single-line: CR/LF become a space.

@@ -53,3 +53,28 @@ test('edited block with divider-like body leaves next block intact', () => {
 test('setHeadKey on unterminated top block without trailing newline', () => {
   assert.equal(setHeadKey('---\ntitle: T', 'layout', 'b'), '---\ntitle: T\nlayout: b\n');
 });
+test('move, insert and remove keep blocks apart on files without final newline or with a prose lead', () => {
+  const N = { type: 'story', meta: { headline: 'N' }, body: 'n' };
+  const shapes = [
+    '--- story\nheadline: A\n---\na\n\n--- story\nheadline: B\n---\nb', // last block without final newline
+    '---\ntitle: T\n---', // top block only, no newline
+    'lead prose\n\n--- story\nheadline: A\n---\na\n', // prose lead
+    '---\r\ntitle: T\r\n---\r\nlead\r\n--- story\r\nheadline: A\r\n---\r\na', // CRLF, prose lead, no final newline
+  ];
+  for (const t of shapes) {
+    const d = readDoc(t);
+    const blocks = d.blocks.map((b) => b.block);
+    const check = (doc: typeof d, want: typeof blocks) => assert.deepEqual(parseFile(writeDoc(doc)).blocks, want, JSON.stringify(t));
+    if (blocks.length > 1) {
+      const m = { ...d, blocks: [...d.blocks].reverse() };
+      check(m, [...blocks].reverse());
+      check({ ...d, blocks: d.blocks.slice(1) }, blocks.slice(1));
+      check({ ...d, blocks: d.blocks.slice(0, -1) }, blocks.slice(0, -1));
+    }
+    check({ ...d, blocks: [...d.blocks, { raw: null, block: N }] }, [...blocks, N]);
+    check({ ...d, blocks: [{ raw: null, block: N }, ...d.blocks] }, [N, ...blocks]);
+    if (blocks.length > 1) check({ ...d, blocks: [d.blocks[0]!, { raw: null, block: N }, ...d.blocks.slice(1)] }, [blocks[0]!, N, ...blocks.slice(1)]);
+  }
+  // CRLF file gets CRLF joins
+  assert.match(writeDoc({ ...readDoc('---\r\ntitle: T\r\n---'), blocks: [{ raw: null, block: N }] }), /^---\r\ntitle: T\r\n---\r\n--- story/);
+});
