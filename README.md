@@ -85,6 +85,94 @@ Style order: `?style=` → the page's `style:` → `paper.md` → `broadsheet`. 
 
 `VITE_MAIN_SOURCE` (build-time env) sets the main source, default `local:/content`, e.g. `VITE_MAIN_SOURCE=github:me/my-paper-content bun run build`. A GitHub main source needs a `live` tag, or `paper.md` is missing.
 
+## Editing
+
+Pages are edited in place, in the browser. Editing is off until you sign in.
+
+**Sign in.** The "Sign in" link goes to `VITE_SIGNIN_URL` (default `/api/dev-login`, which only exists with `DEV_AUTH=1`; see local dev). The sign-in service returns a JWT; the page keeps it for the tab and sends it as `Authorization: Bearer`. After sign-in, **Edit** appears at the foot; it switches on panel controls, a layout toolbar, **Save** and **Publish**.
+
+**Roles.** Rights come from lines in a file's top block, matched against the user's claims (`name:value`; a comma list matches if any entry does):
+
+```markdown
+---
+title: Carnival
+can-layout: role:editor
+can-edit: category:carnival, role:editor
+---
+```
+
+- `can-layout`: change the top block (including these lines), add, remove and reorder blocks, and display keys.
+- `can-edit`: change a block's content keys and body. `can-layout` implies `can-edit`.
+- A file without the line inherits it from its folder's `index.md`, then its parent's, up to the root `index.md`. `paper.md` counts as part of the root page.
+- Creating a file under `F/` needs `can-layout` on `F/index.md`.
+- The `ADMIN_CLAIM` claim has every right everywhere, so a fresh site needs no permission lines.
+- Rights are always read from the stored file, never from what is submitted.
+
+**Delegation.** To let the carnival committee own one panel of the front page, give the front page `can-layout: role:editor` and add `--- include` / `src: /carnival/front.md`. In `carnival/front.md` put `can-edit: category:carnival`. The front page's owner controls where the panel sits and how it fits; the committee controls what is in it.
+
+**Display keys** (layout rights; invalid values are ignored):
+
+| Key | Values |
+| --- | --- |
+| `size` | `lead`, `feature`, `column`, `brief` |
+| `span` | `1`–`8` columns |
+| `rows` | `1`–`3` |
+| `fit` | `grow` (default), `clip` |
+| `image-pos` | `top` (default), `left`, `right`, `wrap-left`, `wrap-right`, `full` |
+| `columns` | `1`–`3` |
+
+**Photos.** Paste, drop or upload a photo into a panel. Uploads accept jpg, png and webp up to 2 MB and land in the page folder's `images/`; photos are shrunk to 1600 px on the long side first.
+
+**Publish.** Editing saves to the content repo's `main` branch; the live site reads the `live` branch. **Publish** copies the current page from `main` to `live`, along with the images, included pages and continued pages it uses. It copies at most 12 files per page and also carries existing gif and svg images. Files it leaves out are listed as "Not yet live" with the reason (for example no rights, or missing). Publish is enabled only after everything is saved.
+
+### Local dev
+
+```sh
+DEV_AUTH=1 bun run dev      # Vite dev server with the API inside it; DEV_AUTH=1 enables /api/dev-login
+```
+
+Sign in at `/api/dev-login` (admin, editor, or a category). Saves write straight into `public/content/` (or `CONTENT_DIR`). Publish is a dry run: it lists what would be published and changes nothing.
+
+### Deployment
+
+The API is a Cloudflare Pages Function. Environment variables:
+
+| Name | Meaning |
+| --- | --- |
+| `GITHUB_TOKEN` | fine-grained token, see below |
+| `CONTENT_REPO` | `owner/repo` of the content repo |
+| `CONTENT_BRANCH` | branch edits go to, default `main` |
+| `WELIVE_JWKS_URL` | where tokens are verified (RS256, `exp` and audience checked) |
+| `AUTH_AUDIENCE` | expected token audience, default `eyam-fun` |
+| `ADMIN_CLAIM` | claim with every right, e.g. `role:admin` |
+| `DEV_AUTH` | `1` enables dev sign-in. **Never set it in production.** |
+| `CONTENT_DIR` | local content folder (local dev only) |
+
+Client (build time): `VITE_MAIN_SOURCE`, `VITE_SIGNIN_URL`.
+
+### Content repo
+
+`CONTENT_REPO` must be a **dedicated** content repo whose root is the content root: the token can write any `.md` file in it, so do not point it at this code repo. Run these yourself (replace `<owner>`):
+
+```sh
+gh repo create <owner>/eyam-content --private       # or create it on github.com
+mkdir ../eyam-content && cd ../eyam-content && git init -b main
+cp -R ../eyam-fun/public/content/. .                # the contents of public/content/ at the root...
+rm -rf '@2026-04-02'                                # ...without the @2026-04-02/ folder
+git add -A && git commit -m "Initial content"
+# the April issue: the commit holding the April files is the tag
+git tag 2026-04-02 <commit-with-the-April-files>
+git branch live                                     # publish needs this branch to exist
+git remote add origin git@github.com:<owner>/eyam-content.git
+git push origin main live --tags
+```
+
+Then:
+
+1. Set `VITE_MAIN_SOURCE=github:<owner>/eyam-content` for the build, and `CONTENT_REPO=<owner>/eyam-content` for the function.
+2. Create a fine-grained personal access token limited to that one repository, with **Contents: read and write**, and set it as `GITHUB_TOKEN`.
+3. Without a `live` branch, Publish answers "no live branch".
+
 ## Hosting
 
 Every path serves `index.html`, which loads the page in the browser. Cloudflare Pages does this by default (no `404.html` needed): build command `bun run build`, output `dist`. The GitHub Pages workflow copies `index.html` to `404.html` for the same effect; as asset paths start at `/`, GitHub Pages needs a custom domain or a `<user>.github.io` repo.

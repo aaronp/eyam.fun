@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { errorMessage, includeSrc, isEditable, isTopLevel, moveDelta, panelRights, saveLabel } from './mode.ts';
+import { errorMessage, includeSrc, isEditable, isTopLevel, moveDelta, panelRights, publishLines, saveLabel } from './mode.ts';
 import { ApiError } from './api.ts';
 
 const rights = new Map([['index.md', { layout: true, edit: true }], ['x.md', { layout: false, edit: false }]]);
@@ -39,4 +39,10 @@ test('include path validation and save label', () => {
   assert.equal(includeSrc('a/../b'), null);
   assert.equal(includeSrc(''), null);
   assert.equal(saveLabel(2), 'Save (2)');
+});
+
+test('publishLines', () => {
+  const skipped = [{ path: 'a.md', reason: 'no rights' }];
+  assert.deepEqual(publishLines({ carried: ['x.md', 'y.md'], skipped }), ['Published: x.md, y.md', 'Not yet live: a.md (no rights)']);
+  assert.deepEqual(publishLines({ carried: ['x.md'], skipped: [], dryRun: true }), ['Local mode: would publish x.md']);
 });

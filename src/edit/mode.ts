@@ -5,7 +5,7 @@ import { normalizePath } from '../routes.ts';
 import { DISPLAY_VALUES } from '../render.ts';
 import { PRESETS } from '../layout.ts';
 import { DISPLAY_KEYS, type Rights } from '../permissions.ts';
-import { ApiError, createApi, type Api } from './api.ts';
+import { ApiError, createApi, type Api, type Published } from './api.ts';
 import { EditSession, insert, move, remove, setDisplay, setPreset } from './model.ts';
 import type { Doc } from '../doc.ts';
 
@@ -43,6 +43,12 @@ export const errorMessage = (e: unknown): string => {
   return e instanceof Error ? e.message : String(e);
 };
 
+/** Lines for the publish dialog (plain text). */
+export const publishLines = (r: Published): string[] => {
+  if (r.dryRun) return [`Local mode: would publish ${r.carried.join(', ') || 'nothing'}`, ...r.skipped.map((s) => `Not yet live: ${s.path} (${s.reason})`)];
+  return [`Published: ${r.carried.join(', ') || 'nothing'}`, ...r.skipped.map((s) => `Not yet live: ${s.path} (${s.reason})`)];
+};
+
 export const saveLabel = (n: number): string => `Save (${n})`;
 
 /** A typed include path -> content-root path, or null if invalid. */
@@ -78,7 +84,35 @@ export const el = <K extends keyof HTMLElementTagNameMap>(tag: K, props: Partial
 };
 
 const fail = (e: unknown) => { if (ui) ui.err.textContent = errorMessage(e); console.error(e); };
-const refreshSave = () => { if (ui) { const n = st!.session.dirty().length; ui.save.textContent = saveLabel(n); ui.save.disabled = n === 0; ui.publish.disabled = n > 0; ui.publish.title = n > 0 ? 'Save first' : 'Publish this page'; } };
+const refreshSave = () => {
+  if (!ui) return;
+  const n = st!.session.dirty().length, busy = n > 0 || openEdits.some((f) => f());
+  ui.save.textContent = saveLabel(n); ui.save.disabled = n === 0;
+  ui.publish.disabled = busy; ui.publish.title = busy ? 'Save first' : 'Publish this page';
+};
+
+function showDialog(lines: string[]) {
+  const d = el('dialog', { className: 'ed-dialog' }, ...lines.map((l) => el('p', { textContent: l })),
+    el('button', { type: 'button', textContent: 'Close', onclick: () => d.close() }));
+  d.addEventListener('close', () => d.remove());
+  document.body.append(d);
+  d.showModal();
+}
+
+async function publishPage() {
+  ui!.err.textContent = '';
+  try {
+    await flush();
+    refreshSave();
+    if (ui!.publish.disabled) return fail(new Error('Save first'));
+    const r = await st!.api.publish(st!.page!.file!.path);
+    showDialog(publishLines(r));
+  } catch (e) {
+    if (e instanceof ApiError && e.status === 409 && /no live branch/.test(e.message)) {
+      showDialog(['There is no live branch in the content repo yet. Create it (git branch live), then try again. See the README, "Content repo".']);
+    } else fail(e);
+  }
+}
 
 let seq = 0;
 export async function rerender(): Promise<void> {
@@ -200,7 +234,7 @@ export async function startEditMode(o: { token: string; show: Show; url: URL }):
     try { await flush(); await st!.session.save(); } catch (e) { fail(e); }
     refreshSave();
   } });
-  const publish = el('button', { type: 'button', className: 'ed-only', textContent: 'Publish', title: 'Publish this page' });
+  const publish = el('button', { type: 'button', className: 'ed-only', textContent: 'Publish', title: 'Publish this page', onclick: () => void publishPage() });
   const out = el('button', { type: 'button', className: 'ed-only', textContent: 'Sign out', onclick: () => {
     if (unsaved() && !confirm('You have unsaved edits. Sign out and lose them?')) return;
     try { sessionStorage.removeItem(TOKEN_KEY); } catch { /* storage blocked */ }
