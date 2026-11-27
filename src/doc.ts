@@ -71,3 +71,49 @@ export function editBlock(doc: Doc, i: number, b: Block): Doc {
   if (JSON.stringify(doc.blocks[i]!.block) === JSON.stringify(b)) return doc;
   return { ...doc, blocks: doc.blocks.map((d, k) => (k === i ? { raw: null, block: b } : d)) };
 }
+
+/** The top block's line range: lines (split keeping endings) and the index of its closing `---`, or null if none. */
+function headLines(head: string): { lines: string[]; end: number } | null {
+  const lines = head.split(/(?<=\n)/);
+  if (lines[0] === undefined || bare(lines[0]) !== '---') return null;
+  let end = 1;
+  while (end < lines.length && bare(lines[end]!) !== '---') end++;
+  return { lines, end };
+}
+
+/** Where the one-level map under `key` sits: the `key:` line and how many indented lines follow it. */
+function mapAt(lines: string[], end: number, key: string): { at: number; n: number } | null {
+  const at = lines.findIndex((l, k) => k > 0 && k < end && bare(l) === `${key}:`);
+  if (at < 0) return null;
+  let n = 1;
+  while (at + n < end && /^\s+\S/.test(lines[at + n]!)) n++;
+  return { at, n };
+}
+
+/** The nested map under `key` in the top block, in file order (parseFile's object would move integer-like names first). */
+export function getHeadMap(head: string, key: string): [string, string][] {
+  const h = headLines(head);
+  const m = h && mapAt(h.lines, h.end, key);
+  if (!h || !m) return [];
+  return h.lines.slice(m.at + 1, m.at + m.n).flatMap((l) => {
+    const kv = /^\s+(.+?):(?: (.*))?$/.exec(bare(l));
+    return kv ? [[kv[1]!, kv[2] ?? ''] as [string, string]] : [];
+  });
+}
+
+/** Replaces (or inserts, or with null/[] removes) the nested map under `key`; every other line is kept as is. */
+export function setHeadMap(head: string, key: string, entries: [string, string][] | null): string {
+  const h = headLines(head);
+  const none = !entries || entries.length === 0;
+  if (!h) return none ? head : `---\n${key}:\n${entries.map(([k, v]) => `  ${k}: ${v}\n`).join('')}---\n\n` + head;
+  const { lines, end } = h;
+  const eol = /\r\n$/.test(lines[0]!) ? '\r\n' : '\n';
+  const block = none ? [] : [`${key}:${eol}`, ...entries.map(([k, v]) => `  ${k}: ${v}${eol}`)];
+  const m = mapAt(lines, end, key);
+  if (m) lines.splice(m.at, m.n, ...block);
+  else {
+    if (end === lines.length && end > 0 && !lines[end - 1]!.endsWith('\n')) lines[end - 1] += eol;
+    lines.splice(end, 0, ...block);
+  }
+  return lines.join('');
+}

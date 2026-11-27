@@ -1,6 +1,7 @@
 import type { ContentSource } from '../sources.ts';
 import { parseFile, type Block } from '../parse.ts';
-import { editBlock, readDoc, setHeadKey, writeDoc, type Doc } from '../doc.ts';
+import { editBlock, getHeadMap, readDoc, setHeadKey, setHeadMap, writeDoc, type Doc } from '../doc.ts';
+import { normalizePath } from '../routes.ts';
 import { ApiError, type Api } from './api.ts';
 
 interface Entry { orig: string | null; sha: string | null; text: string; made?: string }
@@ -105,3 +106,32 @@ export function setDisplay(doc: Doc, i: number, key: string, value: string | nul
 }
 
 export const setPreset = (doc: Doc, name: string | null): Doc => ({ ...doc, head: setHeadKey(doc.head, 'layout', name) });
+
+// ---- menu (paper.md `sections:`) and page settings ----
+
+export type MenuEntry = [name: string, path: string];
+
+export const menuOf = (paper: Doc): MenuEntry[] => getHeadMap(paper.head, 'sections');
+
+export const setMenu = (paper: Doc, entries: MenuEntry[]): Doc => ({ ...paper, head: setHeadMap(paper.head, 'sections', entries) });
+
+/** null removes every entry for `path`; a name renames the first such entry, or appends one. */
+export function setMenuEntry(entries: MenuEntry[], path: string, name: string | null): MenuEntry[] {
+  if (name === null) return entries.filter(([, p]) => p !== path);
+  const i = entries.findIndex(([, p]) => p === path);
+  return i < 0 ? [...entries, [name, path]] : entries.map((e, k) => (k === i ? [name, path] : e));
+}
+
+/** Names the reader will move to the front (plain-object key order puts integer-like keys first). */
+export const reorderedNames = (entries: MenuEntry[]): string[] =>
+  entries.map(([n]) => n).filter((n) => /^(0|[1-9]\d*)$/.test(n));
+
+export const setPageSetting = (doc: Doc, key: 'title' | 'style', value: string | null): Doc =>
+  ({ ...doc, head: setHeadKey(doc.head, key, value) });
+
+/** A typed site path, normalised, or null when it isn't a plain site path. */
+export function checkSitePath(input: string): string | null {
+  const t = input.trim();
+  if (!t.startsWith('/') || t.startsWith('//')) return null;
+  return normalizePath(t);
+}

@@ -1,7 +1,8 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { ApiError, createApi, type Api } from './api.ts';
-import { EditSession, insert, move, newPageText, remove, setDisplay, setPreset } from './model.ts';
+import { EditSession, checkSitePath, insert, menuOf, move, newPageText, remove, reorderedNames, setDisplay, setMenu, setMenuEntry, setPageSetting, setPreset, type MenuEntry } from './model.ts';
+import { parseFile } from '../parse.ts';
 import { readDoc, writeDoc } from '../doc.ts';
 import { memorySource } from '../sources.ts';
 
@@ -140,4 +141,28 @@ test('createApi sends the token and maps errors', async () => {
   assert.deepEqual(await api.upload('a.md', 'x', new Blob(['z'], { type: 'image/png' })), { path: 'images/x-1.png' });
   assert.equal(seen[1]!.url, '/api/upload?page=a.md&slug=x');
   assert.equal((seen[1]!.init.headers as Record<string, string>).authorization, 'Bearer tok');
+});
+
+const PAPER = '---\r\nname: X\r\nsources:\r\n  weather: local:/content/parts\r\n# keep me\r\nsections:\r\n  Front page: /\r\n  News: /news\r\nimprint: Y\r\n---\r\n';
+test('menu helpers', () => {
+  const e: MenuEntry[] = [['News', '/news'], ['Old news', '/news'], ['Sport', '/sport']];
+  assert.deepEqual(setMenuEntry(e, '/news', null), [['Sport', '/sport']]);
+  assert.deepEqual(setMenuEntry(e, '/news', 'Latest'), [['Latest', '/news'], ['Old news', '/news'], ['Sport', '/sport']]);
+  assert.deepEqual(setMenuEntry(e, '/x', 'X').at(-1), ['X', '/x']);
+  assert.deepEqual(reorderedNames([['2026', '/y'], ['A', '/a'], ['07', '/z']]), ['2026']);
+  assert.equal(checkSitePath(' /a/b/ '), '/a/b');
+  assert.equal(checkSitePath('//evil'), null);
+  assert.equal(checkSitePath('/../x'), null);
+  assert.equal(checkSitePath('news'), null);
+});
+test('round trip: parseFile sees the written sections', () => {
+  const d = setMenu(readDoc(PAPER), [['A', '/a']]);
+  assert.deepEqual(menuOf(d), [['A', '/a']]);
+  assert.deepEqual(parseFile(writeDoc(d)).meta.sections, { A: '/a' });
+  assert.deepEqual(parseFile(writeDoc(d)).meta.sources, { weather: 'local:/content/parts' });
+});
+test('setPageSetting', () => {
+  const d = setPageSetting(readDoc('---\ntitle: T\n---\nx\n'), 'style', 'tabloid');
+  assert.equal(writeDoc(d), '---\ntitle: T\nstyle: tabloid\n---\nx\n');
+  assert.equal(writeDoc(setPageSetting(d, 'style', null)), '---\ntitle: T\n---\nx\n');
 });
