@@ -5,6 +5,7 @@ import { normalizePath, type Section } from '../routes.ts';
 export function blockFromFields(old: Block, fields: Record<string, string>, body: string): Block {
   const meta = { ...old.meta };
   for (const [k, v] of Object.entries(fields)) {
+    if (v === (old.meta[k] ?? '')) continue; // untouched (even a present-but-empty key)
     const one = v.replace(/[\r\n]+/g, ' ');
     if (one.trim()) meta[k] = one;
     else delete meta[k];

@@ -1,5 +1,5 @@
 /** The ✎ panel editor: flips a story panel in place into editable fields and a Milkdown body. Loaded on first use. */
-import { Editor, defaultValueCtx, rootCtx } from '@milkdown/kit/core';
+import { Editor, defaultValueCtx, editorViewCtx, rootCtx } from '@milkdown/kit/core';
 import { commonmark, toggleEmphasisCommand, toggleLinkCommand, toggleStrongCommand, wrapInBulletListCommand, wrapInHeadingCommand } from '@milkdown/kit/preset/commonmark';
 import { history } from '@milkdown/kit/plugin/history';
 import { listener, listenerCtx } from '@milkdown/kit/plugin/listener';
@@ -9,17 +9,19 @@ import { COLS, placements } from '../layout.ts';
 import { STYLES, type ResolvedBlock, type Style } from '../load.ts';
 import { esc } from '../markdown.ts';
 import type { Block } from '../parse.ts';
-import { renderPanel } from '../render.ts';
+import { renderPanel, slug } from '../render.ts';
 import { contentCandidates } from '../routes.ts';
 import { blockFromFields, continueOptions, pagePathToFile } from './fields.ts';
 import { overflowLines } from './fit.ts';
-import { api, beforeChange, currentPage, rerender, session } from './mode.ts';
+import { ApiError } from './api.ts';
+import { api, beforeChange, currentPage, el as h, errorMessage as messageOf, onOpenEdits, rerender, session } from './mode.ts';
+import { relativeTo, shrink } from './photo.ts';
 import { newPageText } from './model.ts';
 
 interface Open {
   el: HTMLElement; file: string; path: string; index: number; old: Block;
   editor: Editor; initial: string; fields: HTMLElement[]; cont: HTMLSelectElement;
-  frame: HTMLIFrameElement; badge: HTMLElement; msg: HTMLElement; style: Style; width: number; timer?: ReturnType<typeof setTimeout>;
+  snap: string; frame: HTMLIFrameElement; badge: HTMLElement; msg: HTMLElement; style: Style; width: number; timer?: ReturnType<typeof setTimeout>;
 }
 
 const NEW = '\0new';
@@ -29,13 +31,12 @@ const FIELDS = [['kicker', 'span', 'kicker'], ['headline', '', 'headline'], ['su
 let open: Open | null = null;
 let queue = Promise.resolve();
 beforeChange(() => done());
+onOpenEdits(() => !!open && JSON.stringify(current(open)) !== open.snap);
 
-const h = <K extends keyof HTMLElementTagNameMap>(tag: K, props: Partial<HTMLElementTagNameMap[K]> = {}, ...kids: (Node | string)[]): HTMLElementTagNameMap[K] => {
-  const e = Object.assign(document.createElement(tag), props);
-  e.append(...kids);
-  return e;
-};
-const messageOf = (e: unknown) => (e instanceof Error ? e.message : String(e));
+const photoError = (e: unknown) =>
+  e instanceof ApiError && e.status === 413 ? 'That photo is too large (2 MB limit) even after shrinking.'
+    : e instanceof ApiError && e.status === 415 ? 'Only JPEG, PNG or WebP photos can be used.' : messageOf(e);
+
 const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') void done().catch(console.error); };
 
 /** Opens the editor on a panel (closing any other first). Serialised so rapid clicks don't interleave. */
@@ -72,6 +73,7 @@ async function openNow(target: HTMLElement): Promise<void> {
     f.contentEditable = 'plaintext-only';
     f.dataset.key = key;
     f.dataset.ph = key;
+    f.setAttribute('aria-label', key);
     f.textContent = old.meta[key] ?? '';
     return f;
   });
@@ -99,7 +101,7 @@ async function openNow(target: HTMLElement): Promise<void> {
     .use(commonmark).use(history).use(listener)
     .create();
   const o: Open = {
-    el, file, path, index, old, editor, initial: editor.action(getMarkdown()), fields, cont, frame, badge, msg,
+    el, file, path, index, old, editor, snap: JSON.stringify(old), initial: editor.action(getMarkdown()), fields, cont, frame, badge, msg,
     style: currentPage()?.style ?? 'broadsheet', width,
   };
   if (clipH > 0) { const line = h('div', { className: 'ed-clipline', title: 'Clip height' }); line.style.height = `${clipH}px`; body.append(line); }
@@ -109,6 +111,10 @@ async function openNow(target: HTMLElement): Promise<void> {
     b.onmousedown = (e) => e.preventDefault(); // keep the selection in the editor
     return b;
   };
+  const pick = h('input', { type: 'file', accept: 'image/*', hidden: true });
+  pick.onchange = () => { const f = pick.files?.[0]; pick.value = ''; if (f) void photo(o, f, true); };
+  body.addEventListener('paste', (e) => takeImages(e, e.clipboardData, o), true);
+  body.addEventListener('drop', (e) => takeImages(e, e.dataTransfer, o), true);
   const call = (macro: ReturnType<typeof callCommand>) => () => o.editor.action(macro);
   const maxBtn = cmd('⤢ Maximise', 'Fill the width', () => {
     const on = el.classList.toggle('ed-max');
@@ -120,11 +126,11 @@ async function openNow(target: HTMLElement): Promise<void> {
     cmd('🔗', 'Link', () => { const href = prompt('Link address'); if (href) call(callCommand(toggleLinkCommand.key, { href }))(); }),
     cmd('H', 'Heading', call(callCommand(wrapInHeadingCommand.key, 3))),
     cmd('•', 'List', call(callCommand(wrapInBulletListCommand.key))),
-    cmd('📷', 'Photo (coming soon)', () => {}, true),
+    cmd('📷', 'Add a photo', () => pick.click()),
     cmd('👁 Preview', 'Show the panel as readers will see it', () => { el.classList.toggle('ed-split'); refresh(o); }),
     maxBtn,
     cmd('✓ Done', 'Close the editor (Esc)', () => void done().catch(console.error)),
-    h('label', {}, 'Continues on ', cont), badge, msg);
+    h('label', {}, 'Continues on ', cont), pick, badge, msg);
 
   let prev = cur;
   cont.onchange = async () => {
@@ -151,6 +157,34 @@ async function openNow(target: HTMLElement): Promise<void> {
   open = o;
   addEventListener('keydown', onKey);
   refresh(o);
+}
+
+function takeImages(e: Event, dt: DataTransfer | null, o: Open) {
+  const files = [...(dt?.files ?? [])].filter((f) => f.type.startsWith('image/'));
+  if (!files.length) return; // text pastes and drops stay Milkdown's
+  e.preventDefault();
+  e.stopPropagation();
+  for (const f of files) void photo(o, f, false);
+}
+
+/** Shrinks and uploads a photo: sets `image:` (the 📷 button) or inserts it at the cursor (paste/drop). */
+async function photo(o: Open, file: Blob, asImage: boolean): Promise<void> {
+  o.msg.textContent = 'Uploading…';
+  try {
+    const { blob } = await shrink(file);
+    const name = slug(o.fields[1]!.textContent ?? '').slice(0, 60).replace(/-+$/, '') || 'photo';
+    const rel = relativeTo(o.path, (await api().upload(o.path, name, blob)).path);
+    if (open !== o) return;
+    if (asImage) {
+      o.old = { ...o.old, meta: { ...o.old.meta, image: rel } };
+      o.el.classList.add('ed-split'); // the live panel's media is a stale snapshot: show the refreshed preview
+    } else o.editor.action((ctx) => {
+      const view = ctx.get(editorViewCtx);
+      view.dispatch(view.state.tr.replaceSelectionWith(view.state.schema.nodes.image!.create({ src: rel, alt: '' })));
+    });
+    o.msg.textContent = '';
+    refresh(o);
+  } catch (e) { o.msg.textContent = photoError(e); }
 }
 
 function schedule() {

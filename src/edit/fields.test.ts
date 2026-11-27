@@ -29,3 +29,8 @@ test('continueOptions: none, sections, current, no duplicates', () => {
   assert.deepEqual(continueOptions(s, '/news'), ['', '/', '/news']);
   assert.deepEqual(continueOptions(s, '/news/x'), ['', '/', '/news', '/news/x']);
 });
+
+test('blockFromFields keeps a present-but-empty key when the field is untouched', () => {
+  const o = { type: 'story', meta: { headline: 'H', kicker: '' }, body: 'B' };
+  assert.equal(JSON.stringify(blockFromFields(o, { kicker: '', headline: 'H' }, 'B')), JSON.stringify(o));
+});

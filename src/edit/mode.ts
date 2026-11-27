@@ -64,10 +64,14 @@ export const onPanels = (fn: PanelHook): void => void hooks.push(fn);
 export const api = (): Api => { if (!st) throw new Error('edit mode not started'); return st.api; };
 /** Runs `fn` (e.g. closing an open panel editor) before any layout change, save or mode switch. */
 export const beforeChange = (fn: () => Promise<void>): void => void flushers.push(fn);
+const openEdits: (() => boolean)[] = [];
+/** Registers a check for text typed in an open panel editor (not yet in the session). */
+export const onOpenEdits = (fn: () => boolean): void => void openEdits.push(fn);
+const unsaved = () => !!st?.session.dirty().length || openEdits.some((f) => f());
 const flush = async () => { for (const f of flushers) await f(); };
 
 const shellEl = () => document.querySelector('newspaper-shell')!;
-const el = <K extends keyof HTMLElementTagNameMap>(tag: K, props: Partial<HTMLElementTagNameMap[K]> = {}, ...kids: (Node | string)[]): HTMLElementTagNameMap[K] => {
+export const el = <K extends keyof HTMLElementTagNameMap>(tag: K, props: Partial<HTMLElementTagNameMap[K]> = {}, ...kids: (Node | string)[]): HTMLElementTagNameMap[K] => {
   const e = Object.assign(document.createElement(tag), props);
   e.append(...kids);
   return e;
@@ -198,7 +202,7 @@ export async function startEditMode(o: { token: string; show: Show; url: URL }):
   } });
   const publish = el('button', { type: 'button', className: 'ed-only', textContent: 'Publish', title: 'Publish this page' });
   const out = el('button', { type: 'button', className: 'ed-only', textContent: 'Sign out', onclick: () => {
-    if (st!.session.dirty().length && !confirm('You have unsaved edits. Sign out and lose them?')) return;
+    if (unsaved() && !confirm('You have unsaved edits. Sign out and lose them?')) return;
     try { sessionStorage.removeItem(TOKEN_KEY); } catch { /* storage blocked */ }
     removeEventListener('beforeunload', guard);
     location.reload();
@@ -213,5 +217,5 @@ export async function startEditMode(o: { token: string; show: Show; url: URL }):
 }
 
 function guard(e: BeforeUnloadEvent) {
-  if (st?.session.dirty().length) e.preventDefault();
+  if (unsaved()) e.preventDefault();
 }
