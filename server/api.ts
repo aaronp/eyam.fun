@@ -139,9 +139,9 @@ async function save({ req, env, store, user, readMeta }: Ctx) {
     if (!r.edit) return fail(403, 'edit not allowed', { path: f.path, need: 'edit' });
   }
 
-  // ponytail: read-then-commit window; a write landing between the sha check and commit is overwritten.
-  // Closing it needs the store to commit against the tree it checked (compare blob shas in commit).
-  const commit = await store.commit(files.map(({ path, bytes }) => ({ path, bytes })), `Edit ${files.map((f) => f.path).join(', ')} (${user.sub})`);
+  // The store re-checks baseShas at the head it commits on, so a write since our read → StoreConflict → 409.
+  const expect = Object.fromEntries(files.map((f) => [f.path, f.baseSha]));
+  const commit = await store.commit(files.map(({ path, bytes }) => ({ path, bytes })), `Edit ${files.map((f) => f.path).join(', ')} (${user.sub})`, undefined, expect);
   return json({ commit, files: await Promise.all(files.map(async (f) => ({ path: f.path, sha: await blobSha(f.bytes) }))) });
 }
 
@@ -159,15 +159,25 @@ async function upload({ req, url, env, store, user, readMeta }: Ctx) {
   if (bytes.length === 0) return fail(400, 'empty body');
 
   const dir = [...page.split('/').slice(0, -1), 'images'].join('/');
-  // ponytail: first free n by probing; two concurrent uploads of one slug can pick the same name.
-  for (let n = 1; n <= 1000; n++) {
-    const path = checkPath(`${dir}/${slug}-${n}.${ext}`, 'image');
-    if (!path || path.split('/').slice(0, -1).join('/') !== dir) return fail(400, 'bad image path');
-    if (await store.read(path)) continue;
-    await store.commit([{ path, bytes }], `Upload ${path} (${user.sub})`);
-    return json({ path });
+  // First free n; the commit expects the name to be absent, and a lost race retries with the next free n.
+  let n = 1;
+  for (let attempt = 0; attempt < 3; attempt++) {
+    let path: string | null;
+    for (;; n++) {
+      if (n > 1000) return fail(409, 'too many images with this name');
+      path = checkPath(`${dir}/${slug}-${n}.${ext}`, 'image');
+      if (!path || path.split('/').slice(0, -1).join('/') !== dir) return fail(400, 'bad image path');
+      if (!(await store.read(path))) break;
+    }
+    try {
+      await store.commit([{ path, bytes }], `Upload ${path} (${user.sub})`, undefined, { [path]: null });
+      return json({ path });
+    } catch (e) {
+      if (!(e instanceof StoreConflict)) throw e;
+      n++;
+    }
   }
-  return fail(409, 'too many images with this name');
+  return fail(409, 'changed since you opened it');
 }
 
 const ROUTES: Record<string, (c: Ctx) => Promise<Response>> = {

@@ -12,21 +12,25 @@ function memStore(init: Record<string, string> = {}) {
   const files = new Map<string, Uint8Array>(Object.entries(init).map(([k, v]) => [k, enc(v)]));
   const commits: { files: { path: string; bytes: Uint8Array }[]; message: string }[] = [];
   let fail: Error | undefined;
+  let before: (() => void) | undefined; // runs inside commit, before expectations: simulates a concurrent write
   const store: Store = {
     local: false,
     async read(p) {
       const b = files.get(p);
       return b ? { bytes: b, sha: await blobSha(b) } : null;
     },
-    async commit(fs, message) {
+    async commit(fs, message, _branch, expect = {}) {
       if (fail) throw fail;
+      before?.();
+      for (const [p, s] of Object.entries(expect))
+        if ((files.has(p) ? await blobSha(files.get(p)!) : null) !== s) throw new StoreConflict(p);
       commits.push({ files: fs, message });
       for (const f of fs) files.set(f.path, f.bytes);
       return `c${commits.length}`;
     },
     async hasBranch() { return true; },
   };
-  return { store, files, commits, failWith: (e: Error) => (fail = e) };
+  return { store, files, commits, failWith: (e: Error) => (fail = e), beforeCommit: (f: () => void) => (before = f) };
 }
 const fixture = () => memStore({
   'index.md': '---\ncan-layout: role:editor\n---\n',
@@ -200,4 +204,27 @@ test('upload without can-edit → 403; bad input → 400/413/415', async () => {
   assert.equal((await upload(m.store, 'admin', 'page=index.md&slug=x', 'image/jpeg', new Uint8Array(2 * 1024 * 1024 + 1))).status, 413);
   assert.equal((await upload(m.store, 'admin', 'page=index.md&slug=x', 'image/jpeg', new Uint8Array(0))).status, 400);
   assert.equal(m.commits.length, 0);
+});
+
+test('file changed between read and commit → 409, nothing committed', async () => {
+  const m = fixture();
+  m.beforeCommit(() => m.files.set('carnival/day.md', enc('someone else')));
+  const r = await save(m.store, 'admin', [{ path: 'carnival/day.md', text: 'mine', baseSha: await sha(DAY) }]);
+  assert.equal(r.status, 409);
+  assert.equal(m.commits.length, 0);
+  assert.equal(new TextDecoder().decode(m.files.get('carnival/day.md')), 'someone else');
+});
+
+test('upload lost name race retries with next n, gives up after 3', async () => {
+  const m = fixture();
+  let k = 0;
+  m.beforeCommit(() => { if (k++ === 0) m.files.set('images/x-1.jpg', new Uint8Array([7])); });
+  const r = await upload(m.store, 'admin', 'page=index.md&slug=x');
+  assert.deepEqual(r.body, { path: 'images/x-2.jpg' });
+  assert.equal(m.commits.length, 1);
+  assert.deepEqual([...m.files.get('images/x-1.jpg')!], [7]);
+  m.beforeCommit(() => m.files.set(`images/y-${++k}.jpg`, new Uint8Array([7])));
+  k = 0;
+  assert.equal((await upload(m.store, 'admin', 'page=index.md&slug=y')).status, 409);
+  assert.equal(m.commits.length, 1);
 });

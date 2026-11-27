@@ -4,11 +4,18 @@
 export interface Stored { bytes: Uint8Array; sha: string }
 export interface Store {
   read(path: string, branch?: string): Promise<Stored | null>;
-  commit(files: { path: string; bytes: Uint8Array }[], message: string, branch?: string): Promise<string>;
+  /** `expect`: path → blob sha (or null = must not exist) at the commit's base; any mismatch throws StoreConflict. */
+  commit(files: { path: string; bytes: Uint8Array }[], message: string, branch?: string, expect?: Expectations): Promise<string>;
   hasBranch(branch: string): Promise<boolean>;
   local: boolean;
 }
+export type Expectations = Record<string, string | null>;
 export class StoreConflict extends Error {}
+
+async function checkExpect(expect: Expectations, read: (path: string) => Promise<Stored | null>) {
+  for (const [path, sha] of Object.entries(expect))
+    if (((await read(path))?.sha ?? null) !== sha) throw new StoreConflict(`changed: ${path}`);
+}
 
 export const text = (s: Stored): string => new TextDecoder().decode(s.bytes);
 
@@ -49,22 +56,26 @@ export function githubStore(o: { repo: string; token: string; branch?: string; f
     return (await r.json()) as any;
   };
 
+  const read = async (path: string, ref: string): Promise<Stored | null> => {
+    const r = await call('GET', `/contents/${path.split('/').map(encodeURIComponent).join('/')}?ref=${encodeURIComponent(ref)}`);
+    if (r.status === 404) return null;
+    const j = await ok(r, 'read');
+    return { bytes: fromB64(j.content), sha: j.sha };
+  };
+
   return {
     local: false,
-    async read(path, branch = def) {
-      const r = await call('GET', `/contents/${path.split('/').map(encodeURIComponent).join('/')}?ref=${encodeURIComponent(branch)}`);
-      if (r.status === 404) return null;
-      const j = await ok(r, 'read');
-      return { bytes: fromB64(j.content), sha: j.sha };
-    },
+    read: (path, branch = def) => read(path, branch),
     async hasBranch(branch) {
       const r = await call('GET', `/git/ref/heads/${branch}`);
       if (r.status === 404) return false;
       await ok(r, 'ref');
       return true;
     },
-    async commit(files, message, branch = def) {
+    async commit(files, message, branch = def, expect = {}) {
       const head: string = (await ok(await call('GET', `/git/ref/heads/${branch}`), 'ref')).object.sha;
+      // Expectations are checked at this exact head commit; the PATCH below (force: false) fails if the branch moves after.
+      await checkExpect(expect, (p) => read(p, head));
       const baseTree: string = (await ok(await call('GET', `/git/commits/${head}`), 'commit')).tree.sha;
       const tree = [];
       for (const f of files) {
@@ -89,7 +100,7 @@ export function localStore(dir: string): Store {
     if (!full.startsWith(root + sep)) throw new Error(`path outside store: ${path}`);
     return full;
   };
-  return {
+  const store: Store = {
     local: true,
     async read(path) {
       const full = await resolve(path);
@@ -103,8 +114,10 @@ export function localStore(dir: string): Store {
       }
     },
     async hasBranch() { return true; },
-    async commit(files) {
+    async commit(files, _message, _branch, expect = {}) {
       const { mkdir, writeFile } = await import('node:fs/promises');
+      // ponytail: check-then-write is not atomic; fine for one dev process, a lock file if several ever write.
+      await checkExpect(expect, (p) => store.read(p));
       const { dirname } = await import('node:path');
       const targets = await Promise.all(files.map((f) => resolve(f.path))); // validate all before writing any
       for (const [i, f] of files.entries()) {
@@ -114,4 +127,5 @@ export function localStore(dir: string): Store {
       return 'local';
     },
   };
+  return store;
 }

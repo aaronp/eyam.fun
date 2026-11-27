@@ -24,6 +24,11 @@ test('localStore reads, commits, nests, refuses escapes', async () => {
     assert.equal(await s.hasBranch('any'), true);
     await assert.rejects(s.commit([{ path: '../evil.md', bytes: enc('x') }], 'm'));
     await assert.rejects(s.read('../evil.md'));
+    await assert.rejects(s.commit([{ path: 'x/y/a.md', bytes: enc('new') }], 'm', undefined, { 'x/y/a.md': 'stale' }), StoreConflict);
+    await assert.rejects(s.commit([{ path: 'x/y/a.md', bytes: enc('new') }], 'm', undefined, { 'x/y/a.md': null }), StoreConflict);
+    assert.equal(text((await s.read('x/y/a.md'))!), 'hi\n');
+    await s.commit([{ path: 'x/y/a.md', bytes: enc('new') }, { path: 'b.md', bytes: enc('b') }], 'm', undefined, { 'x/y/a.md': got!.sha, 'b.md': null });
+    assert.equal(text((await s.read('x/y/a.md'))!), 'new');
   } finally {
     await rm(dir, { recursive: true });
   }
@@ -92,4 +97,24 @@ test('githubStore commit conflict on 422', async () => {
   const { f } = fake(commitHandler(422));
   const s = githubStore({ repo: 'o/r', token: 'T', fetch: f });
   await assert.rejects(s.commit([{ path: 'a.md', bytes: enc('x') }], 'm'), StoreConflict);
+});
+
+test('githubStore commit checks expectations at the head commit', async () => {
+  const contents = (url: string) =>
+    url.includes('/contents/a.md?ref=H') ? { status: 200, json: { content: b64('x'), sha: 'S1' } }
+      : url.includes('/contents/') ? { status: 404 } : null;
+  const handler = (m: string, url: string) => contents(url) ?? commitHandler(200)(m, url);
+  const bad = fake(handler);
+  const s = githubStore({ repo: 'o/r', token: 'T', fetch: bad.f });
+  await assert.rejects(s.commit([{ path: 'a.md', bytes: enc('y') }], 'm', undefined, { 'a.md': 'S0' }), StoreConflict);
+  await assert.rejects(s.commit([{ path: 'a.md', bytes: enc('y') }], 'm', undefined, { 'a.md': null }), StoreConflict);
+  await assert.rejects(s.commit([{ path: 'n.md', bytes: enc('y') }], 'm', undefined, { 'n.md': 'S0' }), StoreConflict);
+  assert.ok(!bad.calls.some((c) => c.method !== 'GET'), 'nothing written');
+  const good = fake(handler);
+  const g = githubStore({ repo: 'o/r', token: 'T', fetch: good.f });
+  assert.equal(await g.commit([{ path: 'a.md', bytes: enc('y') }], 'm', undefined, { 'a.md': 'S1', 'n.md': null }), 'C');
+  assert.deepEqual(good.calls.slice(0, 4).map((c) => `${c.method} ${c.url.slice(API.length)}`), [
+    'GET /git/ref/heads/main', 'GET /contents/a.md?ref=H', 'GET /contents/n.md?ref=H', 'GET /git/commits/H',
+  ]);
+  assert.equal(good.calls.at(-1)!.body.force, false);
 });
