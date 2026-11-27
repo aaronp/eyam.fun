@@ -321,7 +321,7 @@ const CARRIED = ['carnival/day.md', 'carnival/images/a.jpg', 'carnival/images/b.
 const SKIPPED = [
   { path: 'carnival/images/gone.jpg', reason: 'missing' },
   { path: 'locked/box.md', reason: 'no rights' },
-  { path: 'box.md@T', reason: 'pinned' },
+  { path: 'carnival/box.md@T', reason: 'pinned' },
   { path: '../../x.jpg', reason: 'bad path' },
 ];
 
@@ -371,4 +371,34 @@ test('publish refusals: no live, no rights, missing page, bad path, live changed
   const r = await publish(m.store, 'admin', 'carnival/day.md');
   assert.deepEqual(r, { status: 409, body: { error: 'changed since you opened it', path: 'carnival/box.md' } });
   assert.equal(m.commits.length, 0);
+});
+
+test('publish carries svg images, rights-checks images, tries <p>/index.md after a skipped <p>.md', async () => {
+  const m = memStore({
+    'index.md': '---\ncan-layout: role:editor\n---\n',
+    'news/index.md': '---\ncan-edit: category:news\n---\n',
+    'news/plague-walk.md': '--- story\nimage: images/walk.svg\n---\n![l](/locked/images/l.jpg)\n--- include\nsrc: more2.md\n---\n--- story\ncontinued: /news/more2\n---\nx\n',
+    'news/images/walk.svg': '<svg/>',
+    'news/more2/index.md': 'more',
+    'locked/index.md': '---\ncan-edit: role:other\n---\n',
+    'locked/images/l.jpg': 'l',
+  }, {});
+  const r = await publish(m.store, 'category:news', 'news/plague-walk.md');
+  assert.deepEqual(r.body, {
+    commit: 'c1',
+    carried: ['news/plague-walk.md', 'news/images/walk.svg', 'news/more2/index.md'],
+    skipped: [{ path: 'locked/images/l.jpg', reason: 'no rights' }, { path: 'news/more2.md', reason: 'missing' }],
+  });
+  // upload still refuses svg
+  assert.equal(checkPath('news/images/walk.svg', 'image'), null);
+});
+
+test('publish refuses past MAX_PUBLISH_FILES referenced files, before any commit', async () => {
+  const names = Array.from({ length: 12 }, (_, i) => `images/p${i}.png`);
+  const m = memStore({ 'index.md': '---\ncan-layout: role:editor\n---\n', 'big.md': names.map((n) => `![x](${n})`).join('\n') }, {});
+  for (const n of names) m.files.set(n, img(1));
+  assert.deepEqual(await publish(m.store, 'admin', 'big.md'), { status: 413, body: { error: 'too many files to publish' } });
+  assert.equal(m.commits.length, 0);
+  m.files.set('big.md', enc(names.slice(1).map((n) => `![x](${n})`).join('\n')));
+  assert.equal((await publish(m.store, 'admin', 'big.md')).body.carried.length, 12);
 });

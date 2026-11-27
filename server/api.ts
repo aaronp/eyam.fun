@@ -28,16 +28,19 @@ type Need = 'layout' | 'edit';
 const json = (body: unknown, status = 200) => Response.json(body, { status });
 const fail = (status: number, error: string, extra: { path?: string; need?: Need } = {}) => json({ error, ...extra }, status);
 class TooLarge extends Error {}
+class TooMany extends Error {}
 
-/** Normalised content path (no leading '/') or null. md: `*.md`; image: `…/images/<name>.(jpg|png|webp)`. */
-export function checkPath(p: string, kind: 'md' | 'image'): string | null {
+/** Normalised content path (no leading '/') or null. md: `*.md`; image: `…/images/<name>.(jpg|png|webp)`;
+ * published-image (carried by publish, never uploaded): also jpeg, gif, svg. */
+export function checkPath(p: string, kind: 'md' | 'image' | 'published-image'): string | null {
   const n = normalizePath(p)?.slice(1);
   if (!n) return null;
   const segs = n.split('/');
   // no control chars (normalizePath lets \x7f through), no dot-files/dirs (.git, .github)
   if (segs.some((s) => /[\x00-\x1f\x7f]/.test(s) || s.startsWith('.'))) return null;
   if (kind === 'md') return /\.md$/.test(n) ? n : null;
-  return segs.at(-2) === 'images' && /\.(jpg|png|webp)$/.test(n) ? n : null;
+  const ext = kind === 'image' ? /\.(jpg|png|webp)$/ : /\.(jpe?g|png|webp|gif|svg)$/;
+  return segs.at(-2) === 'images' && ext.test(n) ? n : null;
 }
 
 /** Reads the body, refusing (TooLarge) past `max` bytes by Content-Length or by actual bytes. */
@@ -204,6 +207,8 @@ async function upload({ req, url, env, store, user, readMeta }: Ctx) {
 
 const LIVE = 'live';
 const MAX_PUBLISH_BODY = 64 * 1024;
+// Each referenced file costs ~4 subrequests (rights, main read, live read, blob); Workers allow 50.
+const MAX_PUBLISH_FILES = 12;
 const SCHEME = /^[a-z][a-z0-9+.-]*:/i;
 // `![alt](url` in markdown bodies; the url ends at whitespace or ')'
 const MD_IMAGE = /!\[[^\]]*\]\(\s*<?([^\s)>]+)/g;
@@ -227,27 +232,36 @@ async function publish({ req, env, store, user, readMeta }: Ctx) {
   const carried = new Map<string, Stored>();
   const skipped: { path: string; reason: string }[] = [];
   const seen = new Set<string>();
-  const skip = (p: string, reason: string) => {
-    if (!seen.has(p)) seen.add(p), skipped.push({ path: p, reason });
+  const mark = (p: string) => {
+    if (seen.size >= MAX_PUBLISH_FILES) throw new TooMany();
+    seen.add(p);
   };
-  const resolved = (from: string, p: string, kind: 'md' | 'image') => {
-    try { return checkPath(resolvePath(from, p), kind); } catch { return null; }
+  const skip = (p: string, reason: string) => {
+    if (!seen.has(p)) mark(p), skipped.push({ path: p, reason });
+  };
+  const carry = (p: string, s: Stored) => (mark(p), carried.set(p, s));
+  /** The resolved repo path (or the raw ref when it doesn't resolve) and whether it passes checkPath. */
+  const resolved = (from: string, ref: string, kind: 'md' | 'published-image'): { p: string; ok: boolean } => {
+    let p: string;
+    try { p = resolvePath(from, ref); } catch { return { p: ref, ok: false }; }
+    const c = checkPath(p, kind);
+    return c ? { p: c, ok: true } : { p, ok: false };
   };
   const editable = async (p: string) => (await rightsFor(p, user.claims, readMeta, env.ADMIN_CLAIM)).edit;
 
   const image = async (from: string, ref: string) => {
     if (SCHEME.test(ref) || ref.startsWith('//')) return; // remote
-    const p = resolved(from, ref, 'image');
-    if (!p) return skip(ref, 'bad path');
+    const { p, ok } = resolved(from, ref, 'published-image');
+    if (!ok) return skip(p, 'bad path');
     if (seen.has(p)) return;
+    if (!(await editable(p))) return skip(p, 'no rights');
     const s = await store.read(p);
     if (!s) return skip(p, 'missing');
-    seen.add(p), carried.set(p, s);
+    carry(p, s);
   };
 
-  // ponytail: one read per referenced file, unbounded; cap the walk if pages ever hit the subrequest limit.
   const walk = async (file: string, s: Stored) => {
-    seen.add(file), carried.set(file, s);
+    carry(file, s);
     for (const b of parseFile(text(s)).blocks) {
       if (b.meta.image) await image(file, b.meta.image);
       for (const m of b.body.matchAll(MD_IMAGE)) await image(file, m[1]!);
@@ -255,9 +269,9 @@ async function publish({ req, env, store, user, readMeta }: Ctx) {
       if (b.type === 'include' && src && !/^https?:\/\//.test(src)) {
         const r = parseRef(src);
         if (r.source) continue; // another source: not ours to publish
-        if (r.tag) { skip(src, 'pinned'); continue; }
-        const p = resolved(file, r.path, 'md');
-        if (!p) { skip(src, 'bad path'); continue; }
+        const { p, ok } = resolved(file, r.path, 'md');
+        if (r.tag) { skip(`${p}@${r.tag}`, 'pinned'); continue; }
+        if (!ok) { skip(p, 'bad path'); continue; }
         await follow(p);
       }
       const cont = b.type === 'story' ? b.meta.continued : undefined;
@@ -265,13 +279,13 @@ async function publish({ req, env, store, user, readMeta }: Ctx) {
         const site = normalizePath(cont.startsWith('/') ? cont : `/${cont}`);
         // routes in paper.md may point at other sources, so only the plain candidates count
         const cands = site === null ? [] : contentCandidates(site, {}).map((c) => checkPath(c, 'md'));
-        if (!cands.length || cands.some((c) => !c)) { skip(cont, 'bad path'); continue; }
+        if (!cands.length || cands.some((c) => !c)) { skip(site?.slice(1) || cont, 'bad path'); continue; }
         let target: string | undefined;
-        for (const c of cands as string[]) if (seen.has(c) || (await store.read(c))) { target = c; break; }
+        for (const c of cands as string[]) if (carried.has(c) || (await store.read(c))) { target = c; break; }
         if (!target) { skip(cands[0]!, 'missing'); continue; }
         if (seen.has(target)) continue;
         // A local store has no separate live branch, so a dry run lists every existing continued page.
-        if (!store.local && (await store.read(target, LIVE))) { seen.add(target); continue; }
+        if (!store.local && (await store.read(target, LIVE))) { mark(target); continue; }
         await follow(target);
       }
     }
@@ -284,10 +298,15 @@ async function publish({ req, env, store, user, readMeta }: Ctx) {
     await walk(p, s);
   };
 
-  await walk(path, page);
-  if (path === 'index.md') {
-    const paper = await store.read('paper.md');
-    if (paper) carried.set('paper.md', paper);
+  try {
+    await walk(path, page);
+    if (path === 'index.md') {
+      const paper = await store.read('paper.md');
+      if (paper && !seen.has('paper.md')) carry('paper.md', paper);
+    }
+  } catch (e) {
+    if (e instanceof TooMany) return fail(413, 'too many files to publish');
+    throw e;
   }
 
   const list = [...carried.keys()];
