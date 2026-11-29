@@ -53,11 +53,11 @@ export const errorMessage = (e: unknown): string => {
   return e instanceof Error ? e.message : String(e);
 };
 
-/** Publish applies to pages served from the main source (not a pinned issue or other source). */
 /** The ⚙ keys that make sense: never `slot`; no grid keys on layout-file pages. */
 export const displayKeysFor = (page: Pick<LoadedPage, 'tree'>): string[] =>
   DISPLAY_KEYS.filter((k) => k !== 'slot' && !(page.tree && ['size', 'span', 'rows'].includes(k)));
 
+/** Publish applies to pages served from the main source (not a pinned issue or other source). */
 export const publishable = (page: Pick<LoadedPage, 'file'> | null): boolean => page?.file?.source === 'main';
 
 /** Lines for the publish dialog (plain text). */
