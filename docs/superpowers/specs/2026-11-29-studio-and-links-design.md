@@ -33,6 +33,16 @@ So:
 - Copying a page's content into the new page (decided: empty boxes only).
 - A file browser for includes. That stays as the layout spec says.
 - Finding and fixing links that break when a page is moved or renamed.
+- An `owner:` name on pages (decided: later).
+- Reader preferences: tags with thresholds (`sports:1, shopping:3`) choosing what a reader sees, and per-reader
+  layouts. This is a later project that needs reader accounts.
+
+## Who edits what (unchanged, for reference)
+
+The editor (`can-layout` on the front page) controls its layout. A box whose content a committee member manages is
+an **include** of a file in a folder they can edit: `committee/index.md` with `can-edit: category:committee`, and the
+front page has `--- include` with `src: /committee/news.md` in that box. Edit mode already checks rights per file, so
+the committee member sees ✎ on that box only. The Studio's **+ Add → Include** makes such a box.
 
 ## Anti-goals
 
