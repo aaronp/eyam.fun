@@ -1,8 +1,9 @@
 import type { ContentSource } from '../sources.ts';
-import { parseFile, type Block } from '../parse.ts';
+import { type Block } from '../parse.ts';
 import { editBlock, getHeadMap, readDoc, setHeadKey, setHeadMap, writeDoc, type Doc } from '../doc.ts';
 import { normalizePath } from '../routes.ts';
 import { ApiError, type Api } from './api.ts';
+import { linkTargets, sitePathOf } from './links.ts';
 
 interface Entry { orig: string | null; sha: string | null; text: string; made?: string }
 
@@ -63,10 +64,7 @@ export class EditSession {
 
   /** Changed files. A page made by "New page…" and left untouched counts only while some block continues on it. */
   dirty(): string[] {
-    const linked = (path: string) => {
-      const site = `/${path.slice(0, -'.md'.length)}`;
-      return [...this.entries.values()].some((e) => parseFile(e.text).blocks.some((b) => b.meta.continued === site));
-    };
+    const linked = (path: string) => [...this.entries.values()].some((e) => linkTargets(e.text).includes(sitePathOf(path)));
     return [...this.entries].filter(([p, e]) => e.text !== e.orig && !(e.text === e.made && !linked(p))).map(([p]) => p);
   }
 

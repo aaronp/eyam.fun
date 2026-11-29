@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { ApiError, createApi, type Api } from './api.ts';
 import { EditSession, checkSitePath, insert, menuOf, move, newPageText, remove, reorderedNames, setDisplay, setMenu, setMenuEntry, setPageSetting, setPreset, type MenuEntry } from './model.ts';
 import { parseFile } from '../parse.ts';
-import { readDoc, writeDoc } from '../doc.ts';
+import { editBlock, readDoc, writeDoc } from '../doc.ts';
 import { memorySource } from '../sources.ts';
 
 const TEXT = '---\ntitle: T\n---\n\n--- story\nheadline: A\n---\nOne\n\n--- story\nheadline: B\ncolumns: 2\n---\nTwo\n\n--- story\nheadline: C\n---\nThree\n\n';
@@ -102,6 +102,19 @@ test('successful save clears dirty and uses returned shas next time', async () =
   s.update('a.md', setPreset(await s.doc('a.md'), 'narrow'));
   await s.save();
   assert.equal((calls.save[1] as { baseSha: string }[])[0]!.baseSha, 'sha-a.md-1');
+});
+
+test('a New page stub linked by a teaser or body link saves', async () => {
+  const { api } = fakeApi({ 'a.md': TEXT });
+  const s = new EditSession(api);
+  const d = await s.doc('a.md');
+  s.create('new.md', newPageText('New'));
+  s.update('a.md', insert(d, 0, { type: 'teaser', meta: { src: '/new#a' }, body: '' }));
+  assert.deepEqual(s.dirty(), ['a.md', 'new.md']);
+  s.update('a.md', d);
+  assert.deepEqual(s.dirty(), []);
+  s.update('a.md', editBlock(d, 0, { ...d.blocks[0]!.block, body: 'see [x](/new)' }));
+  assert.deepEqual(s.dirty(), ['a.md', 'new.md']);
 });
 
 test('an untouched new page is saved only while a block continues on it', async () => {
