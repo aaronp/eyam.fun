@@ -463,3 +463,22 @@ test('a dozen live link targets still publish', async () => {
   assert.equal(r.status, 200);
   assert.deepEqual(r.body.carried, ['p.md']);
 });
+
+const MINUTES = '--- story\nheadline: Meeting minutes\n---\nb\n';
+const MINUTES_ID = '--- story\nheadline: Meeting minutes\nid: minutes\n---\nb\n';
+
+test('an anchored link to a live page carries it when live lacks the anchor', async () => {
+  const m = teaserStore(TEASERS('/committee#minutes'), { 'committee.md': MINUTES_ID }, { 'committee.md': MINUTES });
+  assert.deepEqual((await publish(m.store, 'editor', 'p.md')).body.carried, ['p.md', 'committee.md']);
+});
+
+test('an anchored link to a live page that has the anchor carries nothing', async () => {
+  const m = teaserStore(TEASERS('/committee#minutes'), { 'committee.md': MINUTES_ID }, { 'committee.md': MINUTES_ID });
+  assert.deepEqual((await publish(m.store, 'editor', 'p.md')).body.carried, ['p.md']);
+});
+
+test('a link without an anchor does not read the live copy', async () => {
+  const m = teaserStore(TEASERS('/committee'), { 'committee.md': 'x' }, { 'committee.md': 'x' });
+  assert.deepEqual((await publish(m.store, 'editor', 'p.md')).body.carried, ['p.md']);
+  assert.ok(!m.reads.includes('live:committee.md'));
+});

@@ -4,6 +4,7 @@ import { PRESETS } from '../src/layout.ts';
 import { parseFile } from '../src/parse.ts';
 import { canCreate, classify, rightsFor, type ReadMeta } from '../src/permissions.ts';
 import { parseRef, resolvePath } from '../src/refs.ts';
+import { anchorOf } from '../src/render.ts';
 import { contentCandidates, isPageFile, normalizePath } from '../src/routes.ts';
 import { devRoutes, verify, type Env } from './auth.ts';
 import { blobSha, StoreConflict, text, type Store, type Stored } from './store.ts';
@@ -224,7 +225,7 @@ const MAX_PUBLISH_BODY = 64 * 1024;
 // Subrequests (GitHub store): each carried file costs ~3 (main read, live read for its expectation, blob upload),
 // +1 if over 1 MB (blob read), +1 for each folder index.md its rights chain is first to read. A page with link
 // targets (continued, teaser) adds +6: two branch file lists (main, live) at 3 each (ref, commit, tree); a target
-// already live costs nothing. Fixed: ~8 (JWKS, live branch check, ref, commit, tree read, tree, commit, ref update).
+// already live costs nothing, or +1 live read when the link has a #id (to see whether live has that anchor). Fixed: ~8 (JWKS, live branch check, ref, commit, tree read, tree, commit, ref update).
 // So 12 files ≈ 44-56 (50-62 with link targets): Workers Free allows 50 per request, Paid 1000.
 const MAX_PUBLISH_FILES = 12;
 const SCHEME = /^[a-z][a-z0-9+.-]*:/i;
@@ -322,7 +323,14 @@ async function publish({ req, env, store, user, readMeta }: Ctx) {
     const target = (cands as string[]).find((c) => carried.has(c) || lists!.main.has(c));
     if (!target) return skip(cands[0]!, 'missing');
     // A local store has no separate live branch, so a dry run lists every existing target.
-    if (seen.has(target) || lists.live.has(target)) return;
+    if (seen.has(target)) return;
+    if (lists.live.has(target)) {
+      // the picker may have just written the story's id on a live page: carry it when live lacks that anchor
+      const id = ref.split('#')[1];
+      if (!id) return;
+      const liveCopy = await store.read(target, LIVE);
+      if (liveCopy && parseFile(text(liveCopy)).blocks.some((b) => anchorOf(b) === id)) return;
+    }
     await follow(target);
   };
   const follow = async (p: string) => {
