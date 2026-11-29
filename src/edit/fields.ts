@@ -1,5 +1,5 @@
 import type { Block } from '../parse.ts';
-import { normalizePath, type Section } from '../routes.ts';
+import { normalizePath } from '../routes.ts';
 
 /** The panel editor's fields applied to a block: newlines -> spaces, blank -> key removed; other keys and order kept. */
 export function blockFromFields(old: Block, fields: Record<string, string>, body: string): Block {
@@ -18,7 +18,3 @@ export function pagePathToFile(input: string): string | null {
   const p = normalizePath(input.trim());
   return p && p !== '/' ? `${p.slice(1)}.md` : null;
 }
-
-/** "Continues on" choices: none, the paper's sections, and the current value. */
-export const continueOptions = (sections: readonly Section[], current: string): string[] =>
-  [...new Set(['', ...sections.map((s) => s.path), current])];

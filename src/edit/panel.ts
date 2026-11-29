@@ -3,6 +3,7 @@ import { Editor, defaultValueCtx, editorViewCtx, rootCtx } from '@milkdown/kit/c
 import { commonmark, toggleEmphasisCommand, toggleLinkCommand, toggleStrongCommand, wrapInBulletListCommand, wrapInHeadingCommand } from '@milkdown/kit/preset/commonmark';
 import { history } from '@milkdown/kit/plugin/history';
 import { listener, listenerCtx } from '@milkdown/kit/plugin/listener';
+import { TextSelection } from '@milkdown/kit/prose/state';
 import { callCommand, getMarkdown } from '@milkdown/kit/utils';
 import { editBlock } from '../doc.ts';
 import { COLS } from '../layout.ts';
@@ -10,21 +11,19 @@ import { STYLES, type ResolvedBlock, type Style } from '../load.ts';
 import { esc } from '../markdown.ts';
 import type { Block } from '../parse.ts';
 import { pagePlacements, renderPanel, slug } from '../render.ts';
-import { contentCandidates } from '../routes.ts';
-import { blockFromFields, continueOptions, pagePathToFile } from './fields.ts';
+import { blockFromFields } from './fields.ts';
 import { overflowLines } from './fit.ts';
 import { ApiError } from './api.ts';
 import { api, beforeChange, currentPage, el as h, errorMessage as messageOf, onOpenEdits, rerender, session } from './mode.ts';
 import { relativeTo, shrink } from './photo.ts';
-import { newPageText } from './model.ts';
+import { pickLink, pickTarget } from './picker.ts';
 
 interface Open {
   el: HTMLElement; file: string; path: string; index: number; old: Block;
-  editor: Editor; initial: string; fields: HTMLElement[]; cont: HTMLSelectElement;
+  editor: Editor; initial: string; fields: HTMLElement[]; cont: string;
   snap: string; uploads: Promise<void>; pending: number; frame: HTMLIFrameElement; badge: HTMLElement; msg: HTMLElement; style: Style; width: number; timer?: ReturnType<typeof setTimeout>;
 }
 
-const NEW = '\0new';
 // key, tag, slot: the reader's own slots, so the fields keep the paper's type
 const FIELDS = [['kicker', 'span', 'kicker'], ['headline', '', 'headline'], ['summary', 'p', 'deck'], ['byline', 'span', 'byline']] as const;
 
@@ -81,9 +80,9 @@ async function openNow(target: HTMLElement): Promise<void> {
   body.slot = 'body';
 
   const cur = old.meta.continued ?? '';
-  const cont = h('select', { title: 'Continues on' },
-    ...continueOptions(currentPage()?.paper?.sections ?? [], cur).map((v) => h('option', { value: v, textContent: v || '(none)', selected: v === cur })),
-    h('option', { value: NEW, textContent: 'New page…' }));
+  const contBtn = h('button', { type: 'button', title: 'Continues on' });
+  const contClear = h('button', { type: 'button', textContent: '✕', title: 'Clear "Continues on"' });
+  const showCont = () => { contBtn.textContent = o.cont || '(none)'; contClear.hidden = !o.cont; };
   const frame = h('iframe', { title: 'Preview' });
   frame.setAttribute('sandbox', 'allow-same-origin'); // same origin to measure it; no scripts
   frame.style.width = `${innerWidth}px`; // the live viewport, so the stylesheets' media queries match
@@ -101,7 +100,7 @@ async function openNow(target: HTMLElement): Promise<void> {
     .use(commonmark).use(history).use(listener)
     .create();
   const o: Open = {
-    el, file, path, index, old, editor, snap: JSON.stringify(old), uploads: Promise.resolve(), pending: 0, initial: editor.action(getMarkdown()), fields, cont, frame, badge, msg,
+    el, file, path, index, old, editor, snap: JSON.stringify(old), uploads: Promise.resolve(), pending: 0, initial: editor.action(getMarkdown()), fields, cont: cur, frame, badge, msg,
     style: currentPage()?.style ?? 'broadsheet', width,
   };
   if (clipH > 0) { const line = h('div', { className: 'ed-clipline', title: 'Clip height' }); line.style.height = `${clipH}px`; body.append(line); }
@@ -123,27 +122,24 @@ async function openNow(target: HTMLElement): Promise<void> {
   const tools = h('div', { className: 'ed-tools' },
     cmd('B', 'Bold', call(callCommand(toggleStrongCommand.key))),
     cmd('I', 'Italic', call(callCommand(toggleEmphasisCommand.key))),
-    cmd('🔗', 'Link', () => { const href = prompt('Link address'); if (href) call(callCommand(toggleLinkCommand.key, { href }))(); }),
+    cmd('🔗', 'Link', () => void linkSelection(o).catch((e) => { msg.textContent = messageOf(e); })),
     cmd('H', 'Heading', call(callCommand(wrapInHeadingCommand.key, 3))),
     cmd('•', 'List', call(callCommand(wrapInBulletListCommand.key))),
     cmd('📷', 'Add a photo', () => pick.click()),
     cmd('👁 Preview', 'Show the panel as readers will see it', () => { el.classList.toggle('ed-split'); refresh(o); }),
     maxBtn,
     cmd('✓ Done', 'Close the editor (Esc)', () => void done().catch(console.error)),
-    h('label', {}, 'Continues on ', cont), pick, badge, msg);
+    h('label', {}, 'Continues on ', contBtn, contClear), pick, badge, msg);
 
-  let prev = cur;
-  cont.onchange = async () => {
-    if (cont.value !== NEW) { prev = cont.value; return schedule(); }
+  contBtn.onclick = async () => {
     try {
-      const site = await newPage();
-      if (site === null) { cont.value = prev; return; }
-      if (![...cont.options].some((x) => x.value === site)) cont.add(h('option', { value: site, textContent: site }), cont.options[cont.options.length - 1]);
-      cont.value = prev = site;
-      msg.textContent = '';
-      schedule();
-    } catch (e) { cont.value = prev; msg.textContent = messageOf(e); }
+      const v = await pickLink({});
+      if (v === null) return;
+      o.cont = v; showCont(); msg.textContent = ''; schedule();
+    } catch (e) { msg.textContent = messageOf(e); }
   };
+  contClear.onclick = () => { o.cont = ''; showCont(); schedule(); };
+  showCont();
   styleSel.onchange = () => { o.style = styleSel.value as Style; refresh(o); };
   frame.addEventListener('load', () => {
     measure(o);
@@ -207,7 +203,7 @@ function current(o: Open): Block {
   const md = o.editor.action(getMarkdown());
   const fields = Object.fromEntries(o.fields.map((f) => [f.dataset.key!, f.textContent ?? '']));
   // Milkdown normalises Markdown: an untouched body keeps its original text
-  return blockFromFields(o.old, { ...fields, continued: o.cont.value === NEW ? (o.old.meta.continued ?? '') : o.cont.value }, md === o.initial ? o.old.body : md.trim());
+  return blockFromFields(o.old, { ...fields, continued: o.cont }, md === o.initial ? o.old.body : md.trim());
 }
 
 /** The preview document: the panel as readers will see it, in the chosen style, at the live panel's width. */
@@ -251,19 +247,17 @@ function measure(o: Open) {
   o.badge.classList.toggle('over', n > 0);
 }
 
-/** "New page…": asks for a site path; links to it if it exists, else creates it (if allowed). Null = cancelled. */
-async function newPage(): Promise<string | null> {
-  const input = prompt('Site path of the new page (e.g. /news/bus-shelter)');
-  if (input === null) return null;
-  const file = pagePathToFile(input);
-  if (!file) throw new Error('Not a valid page path');
-  const site = `/${file.slice(0, -'.md'.length)}`;
-  const src = session().source({ url: () => '#', get: async () => null }); // untagged reads go to the session
-  for (const c of contentCandidates(site, {})) if ((await src.get(c)) !== null) return site;
-  if (!(await api().me(file)).canCreate) throw new Error(`You may not create pages at ${site}`);
-  const name = site.split('/').at(-1)!.replace(/-+/g, ' ');
-  session().create(file, newPageText(name.charAt(0).toUpperCase() + name.slice(1)));
-  return site;
+/** 🔗: picks a target; links the selection, or inserts the target's title as linked text when nothing is selected. */
+async function linkSelection(o: Open): Promise<void> {
+  const t = await pickTarget({ web: true });
+  if (!t) return;
+  const empty = o.editor.action((ctx) => ctx.get(editorViewCtx).state.selection.empty);
+  if (empty) o.editor.action((ctx) => {
+    const view = ctx.get(editorViewCtx);
+    const { from } = view.state.selection;
+    view.dispatch(view.state.tr.insertText(t.title, from).setSelection(TextSelection.create(view.state.doc, from, from + t.title.length)));
+  });
+  o.editor.action(callCommand(toggleLinkCommand.key, { href: t.href }));
 }
 
 /** Done: writes the fields and body back to the block (unchanged -> file untouched) and re-renders. */

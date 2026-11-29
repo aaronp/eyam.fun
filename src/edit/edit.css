@@ -24,3 +24,9 @@ news-story.editable { outline: 1px dashed #06c; outline-offset: 2px; }
 .ed-max, .ed-split { position: fixed; inset: 0; z-index: 900; overflow: auto; box-sizing: border-box; padding: 16px; background: var(--paper, #fff); }
 .ed-split { right: 50%; }
 .ed-split > .ed-preview { position: fixed; left: 50%; right: 0; top: 0; bottom: 0; visibility: visible; overflow: auto; padding: 8px; background: #ddd; font: 12px system-ui, sans-serif; }
+
+.ed-picker { width: min(32rem, 92vw); }
+.ed-picker input { width: 100%; box-sizing: border-box; }
+.ed-pick-list { max-height: 60vh; overflow-y: auto; margin: 8px 0; }
+.ed-pick-row { display: block; width: 100%; text-align: left; }
+.ed-pick-story { padding-left: 2rem; }

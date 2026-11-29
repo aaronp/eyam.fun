@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { blockFromFields, continueOptions, pagePathToFile } from './fields.ts';
+import { blockFromFields, pagePathToFile } from './fields.ts';
 
 const old = { type: 'story', meta: { size: 'lead', headline: 'Old', kicker: 'K', fit: 'clip' }, body: 'Body.' };
 
@@ -21,13 +21,6 @@ test('pagePathToFile maps site paths to .md files', () => {
   assert.equal(pagePathToFile(''), null);
   assert.equal(pagePathToFile('/a/../b'), null);
   assert.equal(pagePathToFile('/a%2fb'), null);
-});
-
-test('continueOptions: none, sections, current, no duplicates', () => {
-  const s = [{ name: 'Front', path: '/' }, { name: 'News', path: '/news' }];
-  assert.deepEqual(continueOptions(s, ''), ['', '/', '/news']);
-  assert.deepEqual(continueOptions(s, '/news'), ['', '/', '/news']);
-  assert.deepEqual(continueOptions(s, '/news/x'), ['', '/', '/news', '/news/x']);
 });
 
 test('blockFromFields keeps a present-but-empty key when the field is untouched', () => {
