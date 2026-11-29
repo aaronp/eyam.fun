@@ -54,6 +54,10 @@ export const errorMessage = (e: unknown): string => {
 };
 
 /** Publish applies to pages served from the main source (not a pinned issue or other source). */
+/** The ⚙ keys that make sense: never `slot`; no grid keys on layout-file pages. */
+export const displayKeysFor = (page: Pick<LoadedPage, 'tree'>): string[] =>
+  DISPLAY_KEYS.filter((k) => k !== 'slot' && !(page.tree && ['size', 'span', 'rows'].includes(k)));
+
 export const publishable = (page: Pick<LoadedPage, 'file'> | null): boolean => page?.file?.source === 'main';
 
 /** Lines for the publish dialog (plain text). */
@@ -194,8 +198,10 @@ function layoutControls(n: HTMLElement, i: number, k: number, count: number) {
   const ctl = n.querySelector<HTMLElement>(':scope > .ed-ctl') ?? n.appendChild(el('span', { className: 'ed-ctl' }));
   const { up, down } = moveDelta(k, count);
   const b = (text: string, title: string, on: () => void, disabled = false) => ctl.append(el('button', { type: 'button', textContent: text, title, disabled, onclick: on }));
-  b('↑', 'Move up', withDoc((d) => move(d, i, -1)), !up);
-  b('↓', 'Move down', withDoc((d) => move(d, i, 1)), !down);
+  if (!st!.page?.tree) {
+    b('↑', 'Move up', withDoc((d) => move(d, i, -1)), !up);
+    b('↓', 'Move down', withDoc((d) => move(d, i, 1)), !down);
+  }
   b('✕', 'Remove', () => { if (confirm('Remove this panel?')) void withDoc((d) => remove(d, i))(); });
   b('⚙', 'Display', () => togglePop(n, i));
 }
@@ -208,7 +214,7 @@ async function togglePop(n: HTMLElement, i: number) {
   try { doc = await st!.session.doc(path); } catch (e) { return fail(e); }
   const meta = doc.blocks[i]?.block.meta ?? {};
   const pop = el('div', { className: 'ed-pop' });
-  for (const key of DISPLAY_KEYS) {
+  for (const key of displayKeysFor(st!.page!)) {
     const cur = meta[key] ?? '';
     const opts = ['', ...(CHOICES[key] ?? [])];
     if (!opts.includes(cur)) opts.push(cur);
@@ -234,7 +240,7 @@ function renderExtra(r: Rights | undefined, root: Rights | undefined) {
     if (src) void withDoc((d) => insert(d, d.blocks.length, { type: 'include', meta: { src }, body: '' }))();
     else fail(new Error('Not a valid path'));
   } });
-  x.prepend(sel, addStory, addInclude);
+  x.prepend(...(page.tree ? [] : [sel]), addStory, addInclude);
 }
 
 async function setEditing(on: boolean) {

@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { errorMessage, includeSrc, isEditable, isTopLevel, moveDelta, panelRights, publishable, publishLines, saveLabel, siteAddress, pageChanged } from './mode.ts';
+import { displayKeysFor, errorMessage, includeSrc, isEditable, isTopLevel, moveDelta, panelRights, publishable, publishLines, saveLabel, siteAddress, pageChanged } from './mode.ts';
 import { ApiError } from './api.ts';
 
 const rights = new Map([['index.md', { layout: true, edit: true }], ['x.md', { layout: false, edit: false }]]);
@@ -65,4 +65,9 @@ test('pageChanged: history entries that differ only by hash are not a new page',
   assert.equal(pageChanged(u('/news#a'), u('/news#b')), false);
   assert.equal(pageChanged(u('/news'), u('/sport')), true);
   assert.equal(pageChanged(u('/news?issue=T'), u('/news')), true);
+});
+
+test('displayKeysFor', () => {
+  assert.deepEqual(displayKeysFor({}), ['size', 'span', 'rows', 'fit', 'image-pos', 'columns']);
+  assert.deepEqual(displayKeysFor({ tree: { name: 'p', size: { kind: 'fit' }, kids: [] } }), ['fit', 'image-pos', 'columns']);
 });
