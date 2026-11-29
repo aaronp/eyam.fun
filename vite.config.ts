@@ -1,3 +1,5 @@
+import { readdirSync } from 'node:fs';
+import { sep } from 'node:path';
 import { defineConfig, type Plugin } from 'vite';
 import { handle } from './server/api.ts';
 import { localStore } from './server/local-store.ts';
@@ -32,5 +34,21 @@ function devApi(): Plugin {
   };
 }
 
+// The playground's sample pages: every .md under public/content, listed on each load.
+function contentList(): Plugin {
+  const id = 'virtual:content-list';
+  return {
+    name: 'content-list',
+    resolveId: (s) => (s === id ? `\0${id}` : undefined),
+    load(s) {
+      if (s !== `\0${id}`) return;
+      const list = (readdirSync('public/content', { recursive: true }) as string[])
+        .map((p) => p.split(sep).join('/'))
+        .filter((p) => p.endsWith('.md'));
+      return `export default ${JSON.stringify(list)}`;
+    },
+  };
+}
+
 // Root index.html is the one page; public/ (css/, content/) is copied into dist/ as-is.
-export default defineConfig({ base: '/', build: { outDir: 'dist', emptyOutDir: true }, plugins: [devApi()] });
+export default defineConfig({ base: '/', build: { outDir: 'dist', emptyOutDir: true }, plugins: [devApi(), contentList()] });

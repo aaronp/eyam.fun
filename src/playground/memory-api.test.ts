@@ -91,3 +91,9 @@ test('upload naming and source urls', async () => {
 test('publish is a dry run', async () => {
   assert.deepEqual(await make().api.publish('index.md'), { carried: ['index.md'], skipped: [], dryRun: true });
 });
+
+test('pages: samples plus overlay pages', async () => {
+  const { api } = memoryApi({ storage: fakeStorage(), fetch: fakeFetch, samples: ['index.md', 'layouts/front.md'] });
+  await api.save([{ path: 'committee.md', text: 'x', baseSha: null }]);
+  assert.deepEqual(await api.pages(), ['committee.md', 'index.md']);
+});

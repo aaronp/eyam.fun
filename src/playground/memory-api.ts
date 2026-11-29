@@ -3,6 +3,7 @@
  * served at /content/, and saves and uploads live in an overlay kept in sessionStorage. Nothing reaches disk.
  */
 import { ApiError, type Api, type Published, type SaveFile } from '../edit/api.ts';
+import { isPageFile } from '../routes.ts';
 import type { ContentSource } from '../sources.ts';
 
 export interface Overlay { files: Record<string, string>; images: Record<string, string> }
@@ -23,7 +24,7 @@ async function dataUrl(blob: Blob): Promise<string> {
 
 const folderOf = (file: string) => file.split('/').slice(0, -1).join('/');
 
-export function memoryApi(o: { storage: Storage; fetch?: typeof fetch; key?: string }) {
+export function memoryApi(o: { storage: Storage; fetch?: typeof fetch; key?: string; samples?: readonly string[] }) {
   const key = o.key ?? 'eyam-playground';
   const f = o.fetch ?? fetch;
   const empty = (): Overlay => ({ files: {}, images: {} });
@@ -72,6 +73,7 @@ export function memoryApi(o: { storage: Storage; fetch?: typeof fetch; key?: str
       return { path };
     },
     publish: async (path): Promise<Published> => ({ carried: [path], skipped: [], dryRun: true }),
+    pages: async () => [...new Set([...(o.samples ?? []), ...Object.keys(overlay.files)])].filter((p) => p.endsWith('.md') && isPageFile(p)).sort(),
   };
 
   return {

@@ -28,5 +28,6 @@ export function createApi(token: string, f: typeof fetch = fetch) {
     upload: (page: string, slug: string, blob: Blob) =>
       call<{ path: string }>(`/api/upload?${q({ page, slug })}`, { method: 'POST', headers: { 'content-type': blob.type }, body: blob }),
     publish: (path: string) => call<Published>('/api/publish', post({ path })),
+    pages: () => call<{ pages: string[] }>('/api/pages').then((r) => r.pages),
   };
 }

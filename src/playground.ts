@@ -4,11 +4,12 @@ import { makeShow } from './show.ts';
 import { createSource } from './sources.ts';
 import { bar, el, errorMessage, navigate, startEditMode } from './edit/mode.ts';
 import { memoryApi } from './playground/memory-api.ts';
+import contentList from 'virtual:content-list';
 import { playgroundAddress, playgroundTarget } from './playground/address.ts';
 
 const shell = document.querySelector<NewspaperShell>('newspaper-shell')!;
 const styleLink = document.querySelector<HTMLLinkElement>('#style')!;
-const mem = memoryApi({ storage: sessionStorage });
+const mem = memoryApi({ storage: sessionStorage, samples: contentList });
 const source = mem.source(createSource('local:/content'));
 
 /** The menu links carry the page's own params (issue, style), never `page`. */
