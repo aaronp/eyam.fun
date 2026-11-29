@@ -36,7 +36,7 @@ const map = (v: Meta[string] | undefined) => (typeof v === 'object' ? v : {});
 const isStyle = (s: string | null | undefined): s is Style => STYLES.includes(s as Style);
 const keyOf = (f: FileRef) => `${f.source}|${f.path}|${f.version}`;
 const messageOf = (e: unknown) => (e instanceof Error ? e.message : String(e));
-const placeholder = (message: string, file: FileRef, index: number): ResolvedBlock => ({ type: 'placeholder', meta: { message }, body: '', file, index });
+const placeholder = (message: string, file: FileRef, index: number, slot?: string): ResolvedBlock => ({ type: 'placeholder', meta: slot ? { message, slot } : { message }, body: '', file, index });
 
 export async function loadPage(
   url: URL,
@@ -182,22 +182,22 @@ export async function loadPage(
       const src = b.meta.src;
       try {
         if (src && /^https?:\/\//.test(src)) {
-          out.push(placeholder(`Unsupported: ${src}`, file, i));
+          out.push(placeholder(`Unsupported: ${src}`, file, i, b.meta.slot));
         } else if (b.type === 'include' && src) {
           const f = refFile(file, src);
           if (depth >= MAX_DEPTH || visited.has(keyOf(f))) {
-            out.push(placeholder(`Include loop: ${src}`, file, i));
+            out.push(placeholder(`Include loop: ${src}`, file, i, b.meta.slot));
             continue;
           }
           const text = await read(f);
-          if (text === null) out.push(placeholder(`Missing: ${src}`, file, i));
+          if (text === null) out.push(placeholder(`Missing: ${src}`, file, i, b.meta.slot));
           else {
             const included = served(f);
             out.push({ ...b, file, index: i, included, parts: await expand(parseFile(text).blocks, included, depth + 1, new Set(visited).add(keyOf(f))) });
           }
         } else if (b.type === 'teaser' && src) {
           const link = await linkTo(src);
-          out.push(link ? { ...b, file, index: i, link } : placeholder(`Missing: ${src}`, file, i));
+          out.push(link ? { ...b, file, index: i, link } : placeholder(`Missing: ${src}`, file, i, b.meta.slot));
         } else if (b.type === 'story' && b.meta.continued) {
           const link = await linkTo(b.meta.continued);
           out.push(link ? { ...b, file, index: i, link } : { ...b, file, index: i });
@@ -207,7 +207,7 @@ export async function loadPage(
           out.push({ ...b, file, index: i });
         }
       } catch (e) {
-        out.push(placeholder(messageOf(e), file, i));
+        out.push(placeholder(messageOf(e), file, i, b.meta.slot));
       }
     }
     return out;

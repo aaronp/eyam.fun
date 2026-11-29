@@ -49,6 +49,7 @@ const main = memorySource({
   'bad-lines.md': '---\nlayout: badl\n---\nHi',
   'nobox.md': '---\nlayout: nobox\n---\nHi',
   'layouts/nobox.md': 'page rows\n  g cols\n',
+  'slotfail.md': '---\nlayout: front\n---\n--- include\nslot: bottom\nsrc: nope.md\n---\n',
   'layouts/badl.md': 'page rows\n  ok\n  Bad\n',
 });
 
@@ -233,6 +234,11 @@ test('layout file: missing, invalid name, skipped lines', async () => {
 test('layout file: no boxes counts as missing', async () => {
   const p = await load('/nobox');
   assert.equal(p.layoutMissing, true); assert.equal(p.tree, undefined);
+});
+
+test('a placeholder keeps its block slot', async () => {
+  const p = await load('/slotfail');
+  assert.equal(p.blocks[0]!.type, 'placeholder'); assert.equal(p.blocks[0]!.meta.slot, 'bottom');
 });
 
 test('/layouts/… is not a reader page', async () => {
