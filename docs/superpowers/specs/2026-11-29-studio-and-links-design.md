@@ -36,8 +36,8 @@ So:
 
 ## Anti-goals
 
-- A link that silently shows nothing to readers. A target that disappears shows its fallback (below). Edit mode
-  says what's wrong.
+- A broken box shown to readers. A teaser whose target page is gone is **hidden for readers** and shows
+  `Missing: <path>` in edit mode (decided), so owners see what to fix.
 - A picker that misses pages. The new, not-yet-linked page is the one you most want to link to.
 
 ## Approaches
@@ -67,10 +67,11 @@ Each part gets its own plan.
   - issue folders (`@…/`)
   - `paper.md`
   - files under a folder named `parts/` *(my call: those are include fragments, not pages)*
-- Returns paths only, from **one** store call. Titles and stories are read by the client (below), so the endpoint
+- Returns paths only, from **one** `list()` call (on GitHub: ref → commit → recursive tree, three subrequests). Titles and stories are read by the client (below), so the endpoint
   stays inside the Workers subrequest limit however many pages there are.
 - `Store` gains `list(): Promise<string[]>` (every file path on the default branch):
-  - GitHub store: one recursive tree read of the default branch head (publish already does this).
+  - GitHub store: a recursive tree read of the default branch head (its own calls; publish's tree read happens
+    inside `commit` and isn't reused).
   - Local store: a recursive directory read.
 - Client: `Api.pages(): Promise<string[]>`.
   - The playground's `memoryApi` answers it from its overlay files plus a build-time list of the sample content
@@ -98,8 +99,16 @@ Each part gets its own plan.
   - Rows are sorted by site path. The paper's sections come first, in menu order *(my call)*.
   - Reading every page for its title is acceptable at this paper's size (tens of pages). The code gets a
     `ponytail:` comment saying so; the upgrade is titles in the endpoint's response.
-- **Expanding a page** lists its stories: headline, plus the `#id` the reader gives it. The id code moves from
-  `storyId` in `src/render.ts` into a shared function, so the picker and the reader always agree.
+- **Expanding a page** lists the page file's **own** stories, in file order. Stories that come from includes aren't
+  listed *(my call)*.
+- **Story ids: the picker writes them** *(my call, after the builder check)*. The reader's `storyId` numbers repeats
+  (`x`, `x-2`) in render order, which on layout pages is box order and also counts included stories. So an id
+  can't be predicted from the file alone. Instead:
+  - Picking a story that has no `id:` writes one on it in the edit session (part of the same Save). The id is its
+    headline slug, made unique within that file.
+  - The link uses that id, and the reader's existing rule gives an explicit `id` first claim.
+  - Without edit rights on that page, the picker uses the plain headline slug, and the fallback below covers a
+    mismatch.
 - **Search** filters by title, path and headline, as you type.
 - **+ New page…** is the existing `newPage()` flow from `src/edit/panel.ts`, moved next to the picker: ask for a
   path, link to it if it exists, else create it if allowed.
@@ -115,14 +124,15 @@ Each part gets its own plan.
 ### Story-level teasers and links (`/page#id`)
 
 - `--- teaser` with `src: /committee#minutes`: the loader (`linkTo` in `src/load.ts`) finds the story whose id is
-  `minutes`, using the shared id function, and uses its headline and summary. The link goes to `/committee#minutes`.
-  The label stays the page's ("More on Committee →").
+  `minutes` (explicit `id:` first, else the headline slug), among the page file's own stories in file order, and uses
+  its headline and summary. The link goes to `/committee#minutes`. The label is the same as for a whole-page
+  teaser (today: "page N" for a menu section, else the page title).
 - **No story with that id** (e.g. its headline changed, so its slug changed): the teaser falls back to the page's
   own teaser, linking to the page, and edit mode adds a note `Story not found: #minutes` *(my call: readers never
   see a broken box)*.
-- **Making the link stick** *(my call)*: when you pick a story that has no explicit `id:`, the picker writes its
-  current slug as `id:` on that story, in the edit session. That makes it part of the same save. Without edit rights
-  on that page, the slug is used as is and the fallback covers a later headline change.
+- **Target page gone** (deleted, moved): the loader's `Missing: <src>` placeholder for a teaser is marked so the
+  renderer **leaves it out for readers** and shows it in edit mode only (decided). In a layout box this empties the
+  box for readers. Other placeholders (includes, errors) are unchanged.
 - `continued: /committee#minutes` and body links work the same way. They are plain hrefs, and the browser scrolls
   to the anchor.
 
@@ -134,6 +144,10 @@ Each part gets its own plan.
   page when it isn't live yet, skips it with a reason when it's missing or there are no rights, and marks it when
   it's already live.
 - The `#id` part is dropped before resolving the target.
+- **The publish cap** (`MAX_PUBLISH_FILES` = 12, counted over `seen`) must not count already-live link targets, or
+  a front page with a dozen teasers to live pages couldn't publish *(my call)*. Live `continued`/teaser targets are
+  remembered as "already live" without counting toward the cap. Not-yet-live targets are carried and walked as today
+  (their own teasers included), and they count.
 - Internal links in body Markdown are **not** followed *(my call: a stray link shouldn't pull a draft page live;
   teaser and continued are deliberate)*.
 
@@ -162,6 +176,13 @@ Everything in the layout spec's "Step 2: the Studio" stands. This adds the follo
 - Both changes go into the edit session together (one Save).
 - The Studio then switches to the new page.
 - A page using a preset or the plain grid (no layout file) copies its `layout:` value just the same.
+
+### The Studio's own page lists
+
+The layout spec's Studio predates the list endpoint. With it:
+- The page picker shown when the Studio opens without `?page=` is the link picker in page-only mode (no stories, no
+  web address) *(my call)*.
+- **Publish layout** stays as the layout spec has it.
 
 ### + Add → Teaser
 
@@ -192,15 +213,17 @@ These items were left open when step 1 was built:
 
 - **Store `list`**: local store over a temp folder; GitHub store with a faked tree response.
 - **`/api/pages`**: needs sign-in; filters `layouts/`, `@…/`, `paper.md` and `parts/`; sorted.
-- **Shared story id function**: the same ids as today's render output, including duplicates (`x`, `x-2`).
+- **Picker id writing**: picking an id-less story adds a unique `id:`; one with an `id:` is left alone.
 - **Loader**:
   - teaser to `/page#id` uses that story;
-  - an unknown id falls back to the page teaser plus an edit-mode note.
+  - an unknown id falls back to the page teaser plus an edit-mode note;
+  - a missing teaser target is hidden for readers and shown in edit mode.
 - **Publish**:
   - a teaser target that isn't live is carried;
   - one that's live is marked;
   - a missing one is skipped;
-  - `#id` is ignored when resolving.
+  - `#id` is ignored when resolving;
+  - 12 teasers to live pages still publish.
 - **Picker model** (pure functions, no DOM): file path → site path, section ordering, search filter.
 - **Save as new page** (model level): the new page's text has the layout and style; the teaser has the right `src`
   and `slot`.
