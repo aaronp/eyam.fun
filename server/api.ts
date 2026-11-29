@@ -222,9 +222,10 @@ async function upload({ req, url, env, store, user, readMeta }: Ctx) {
 const LIVE = 'live';
 const MAX_PUBLISH_BODY = 64 * 1024;
 // Subrequests (GitHub store): each carried file costs ~3 (main read, live read for its expectation, blob upload),
-// +1 if over 1 MB (blob read), +1 for each folder index.md its rights chain is first to read; a page with link
-// targets (continued, teaser) adds 2 branch file lists, and a target already live costs nothing. Fixed: ~8 (JWKS, live branch check, ref, commit, tree read, tree,
-// commit, ref update). So 12 files ≈ 44–56: Workers Free allows 50 per request, Paid 1000.
+// +1 if over 1 MB (blob read), +1 for each folder index.md its rights chain is first to read. A page with link
+// targets (continued, teaser) adds +6: two branch file lists (main, live) at 3 each (ref, commit, tree); a target
+// already live costs nothing. Fixed: ~8 (JWKS, live branch check, ref, commit, tree read, tree, commit, ref update).
+// So 12 files ≈ 44-56 (50-62 with link targets): Workers Free allows 50 per request, Paid 1000.
 const MAX_PUBLISH_FILES = 12;
 const SCHEME = /^[a-z][a-z0-9+.-]*:/i;
 // `![alt](url` in markdown bodies; the url ends at whitespace or ')'
@@ -308,7 +309,7 @@ async function publish({ req, env, store, user, readMeta }: Ctx) {
       if (ref) await linkTarget(ref);
     }
   };
-  // Branch file lists (2 subrequests, once) instead of a read per target: live targets cost nothing.
+  // Branch file lists (6 subrequests, once) instead of a read per target: live targets cost nothing.
   let lists: { main: Set<string>; live: Set<string> } | undefined;
   const linkTarget = async (ref: string) => {
     const bare = ref.split('#')[0]!;
@@ -316,6 +317,7 @@ async function publish({ req, env, store, user, readMeta }: Ctx) {
     // routes in paper.md may point at other sources, so only the plain candidates count
     const cands = site === null ? [] : contentCandidates(site, {}).map((c) => checkPath(c, 'md'));
     if (!cands.length || cands.some((c) => !c)) return skip(site?.slice(1) || bare, 'bad path');
+    // ponytail: a truncated GitHub tree makes publishes with link targets fail; fall back to per-file reads if it bites
     lists ??= { main: new Set(await store.list()), live: store.local ? new Set() : new Set(await store.list(LIVE)) };
     const target = (cands as string[]).find((c) => carried.has(c) || lists!.main.has(c));
     if (!target) return skip(cands[0]!, 'missing');
