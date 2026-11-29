@@ -21,3 +21,5 @@ news-story > [slot='deck'] { font-style: italic; color: var(--muted); }
 news-story > [slot='byline'], news-story figcaption { font: 13px var(--ui-font); color: var(--muted); }
 news-story table { border-collapse: collapse; }
 news-story td, news-story th { padding: 2px 8px 2px 0; text-align: left; }
+news-page[layout] news-group[dir='cols'] { flex-direction: column; }
+news-page[layout] news-group, news-page[layout] news-box { flex: 0 0 auto !important; }

@@ -1,5 +1,5 @@
 import type { LoadedPage, ResolvedBlock } from './load.ts';
-import { placements, type Placement } from './layout.ts';
+import { assignSlots, boxesOf, placements, treePlacements, type LayoutNode, type Placement } from './layout.ts';
 import { esc, renderMarkdown, safeImageUrl, safeUrl } from './markdown.ts';
 import { withParams } from './routes.ts';
 
@@ -84,9 +84,31 @@ export function renderPage(page: LoadedPage, opts: { edit?: boolean } = {}): str
     const r = Object.hasOwn(pageRenderers, page.renderer) ? pageRenderers[page.renderer] : undefined;
     return r ? r(page) : wrap(ph(`Unknown renderer: ${page.renderer}`));
   }
-  const ps = placements(page.blocks, page.style, page.layout);
+  const ps = pagePlacements(page);
   const used = new Set<string>();
-  return `<news-page name="${esc(page.title)}">${page.blocks.map((b, i) => renderPanel(b, ps[i]!, page, opts, used)).join('')}</news-page>`;
+  const panel = (i: number) => renderPanel(page.blocks[i]!, ps[i]!, page, opts, used);
+  const notice = (t: string) => `<news-story size="column" span="6" rows="1" data-type="placeholder">${ph(t)}</news-story>`;
+  const { tree } = page;
+  if (!tree) {
+    const note = page.layoutMissing ? notice(`Missing layout: ${page.layout ?? ''}`) : '';
+    return `<news-page name="${esc(page.title)}">${note}${page.blocks.map((_, i) => panel(i)).join('')}</news-page>`;
+  }
+  const slots = assignSlots(boxesOf(tree), page.blocks);
+  let k = 0;
+  const flex = (n: LayoutNode) => n.size.kind === 'grow' ? `${n.size.n} 1 0` : n.size.kind === 'fixed' ? `0 0 ${n.size.px}px` : '0 0 auto';
+  const node = (n: LayoutNode, root: boolean): string => {
+    const style = root ? '' : ` style="flex: ${flex(n)}"`;
+    if (n.dir) return `<news-group dir="${n.dir}"${style}>${n.kids.map((c) => node(c, false)).join('')}</news-group>`;
+    const ids = slots[k++]!;
+    return `<news-box name="${esc(n.name)}"${style}${ids.length ? '' : ' empty'}>${ids.map(panel).join('')}</news-box>`;
+  };
+  const note = opts.edit && page.layoutSkipped ? notice(`Layout ${page.layout ?? ''}: ${page.layoutSkipped} lines skipped`) : '';
+  return `<news-page name="${esc(page.title)}" layout="${esc(page.layout ?? '')}">${note}${node(tree, true)}</news-page>`;
+}
+
+/** Per-block placements: tree pages use the tree's, others the preset/style grid. */
+export function pagePlacements(page: LoadedPage): Placement[] {
+  return page.tree ? treePlacements(page.blocks) : placements(page.blocks, page.style, page.layout);
 }
 
 const edAttrs = (f: { source: string; path: string }, index: number) => ` data-file="${esc(`${f.source}:${f.path}`)}" data-block="${index}"`;

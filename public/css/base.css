@@ -4,6 +4,7 @@
  * and the typography; this file only lays things out.
  *
  * <news-page>    a page: a 6-column grid (8 in the gazette, 1 in plain). Collapses to 2 columns, then 1, on small screens.
+ * Layout pages (<news-page layout="name">) are flex trees instead: <news-group dir="rows|cols"> nests, <news-box> holds stories.
  * <news-story size="lead|feature|column|brief" span="1-8" rows="1-3">
  *   children with slot="kicker | headline | deck | byline | media | body | widget"
  */
@@ -18,6 +19,15 @@ news-story[span='1'] { grid-column: span 1; } news-story[span='2'] { grid-column
 news-story[span='4'] { grid-column: span 4; } news-story[span='5'] { grid-column: span 5; } news-story[span='6'] { grid-column: span 6; }
 news-story[span='7'] { grid-column: span 7; } news-story[span='8'] { grid-column: span 8; }
 news-story[rows='2'] { grid-row: span 2; } news-story[rows='3'] { grid-row: span 3; }
+news-page[layout] { display: flex; flex-direction: column; container-type: inline-size; }
+news-group { display: flex; gap: var(--row-gap, 22px) var(--col-gap, 24px); min-width: 0; }
+news-group[dir='rows'] { flex-direction: column; }
+news-group[dir='cols'] { flex-direction: row; }
+news-box { display: flex; flex-direction: column; gap: var(--row-gap, 22px); min-width: 0; overflow-wrap: anywhere; }
+@container (max-width: 620px) {
+  news-group[dir='cols'] { flex-direction: column; }
+  news-group, news-box { flex: 0 0 auto !important; }
+}
 news-story > [slot], .part > [slot] { margin: 0; }
 .part + .part { border-top: 1px solid currentColor; margin-top: 8px; padding-top: 8px; }
 news-story > [slot='body'] p, .part > [slot='body'] p { margin: 0 0 .6em; }

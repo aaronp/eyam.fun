@@ -144,3 +144,25 @@ test('image sources may be raster data URLs; nothing else new gets through', () 
   const h = renderPage(page([blk('story', { headline: 'H', image: 'news/images/a.jpg' }, `![x](${png})`)], { asset: () => png }));
   assert.equal(h.match(/src="data:image\/png;base64,iVBORw0KGgo="/g)?.length, 2);
 });
+
+import { parseLayout } from './layout.ts';
+const tree = parseLayout('page rows\n  top fixed 90px\n  body cols\n    main grow 2\n    rail fit\n').root!;
+
+test('layout tree: structure, flex, slots, empty boxes', () => {
+  const h = renderPage(page([blk('story', { headline: 'A', slot: 'rail' }), blk('story', { headline: 'B' })], { tree, layout: 'front' }));
+  assert.ok(h.startsWith('<news-page name="News" layout="front"><news-group dir="rows">'));
+  assert.ok(h.includes('<news-box name="top" style="flex: 0 0 90px">'));
+  assert.ok(h.includes('<news-group dir="cols" style="flex: 1 1 0">'));
+  assert.ok(h.includes('<news-box name="main" style="flex: 2 1 0" empty></news-box>'));
+  assert.match(h, /<news-box name="rail" style="flex: 0 0 auto">.*A</);
+  assert.match(h, /<news-box name="top"[^>]*>.*B</);
+  assert.ok(!h.includes('span="2"'));
+});
+
+test('layout tree: missing layout falls back to the grid with a notice; skipped lines noted only in edit', () => {
+  const h = renderPage(page([blk('story', { headline: 'A' })], { layout: 'nope', layoutMissing: true }));
+  assert.ok(h.includes('Missing layout: nope') && h.includes('span="'));
+  const p = page([blk('story', {})], { tree, layout: 'f', layoutSkipped: 2 });
+  assert.ok(!renderPage(p).includes('skipped'));
+  assert.ok(renderPage(p, { edit: true }).includes('Layout f: 2 lines skipped'));
+});

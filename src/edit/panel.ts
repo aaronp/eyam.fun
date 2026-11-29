@@ -5,11 +5,11 @@ import { history } from '@milkdown/kit/plugin/history';
 import { listener, listenerCtx } from '@milkdown/kit/plugin/listener';
 import { callCommand, getMarkdown } from '@milkdown/kit/utils';
 import { editBlock } from '../doc.ts';
-import { COLS, placements } from '../layout.ts';
+import { COLS } from '../layout.ts';
 import { STYLES, type ResolvedBlock, type Style } from '../load.ts';
 import { esc } from '../markdown.ts';
 import type { Block } from '../parse.ts';
-import { renderPanel, slug } from '../render.ts';
+import { pagePlacements, renderPanel, slug } from '../render.ts';
 import { contentCandidates } from '../routes.ts';
 import { blockFromFields, continueOptions, pagePathToFile } from './fields.ts';
 import { overflowLines } from './fit.ts';
@@ -225,7 +225,7 @@ function previewHtml(o: Open): string {
   const k = page.blocks.findIndex((b) => swap(b) !== b);
   if (k < 0) return '';
   const s = esc(o.style);
-  const panel = renderPanel(swap(page.blocks[k]!), placements(page.blocks, o.style, page.layout)[k]!, page);
+  const panel = renderPanel(swap(page.blocks[k]!), pagePlacements(page)[k]!, page);
   return `<!doctype html><html><head><link rel="stylesheet" href="/css/base.css"><link rel="stylesheet" href="/css/${s}.css">`
     + `<style>newspaper-shell{display:block;--cols:${COLS[o.style]}}</style></head>`
     + `<body><newspaper-shell variant="${s}"><div style="width:${o.width}px">${panel}</div></newspaper-shell></body></html>`;
