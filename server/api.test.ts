@@ -411,3 +411,17 @@ test('publish refuses past MAX_PUBLISH_FILES referenced files, before any commit
   m.files.set('big.md', enc(names.slice(1).map((n) => `![x](${n})`).join('\n')));
   assert.equal((await publish(m.store, 'admin', 'big.md')).body.carried.length, 12);
 });
+
+test('publish carries the page layout only when it is not live yet', async () => {
+  const P = '---\nlayout: front\n---\n--- story\nheadline: H\n---\nb\n';
+  const mk = (liveLayout: boolean) => memStore(
+    { 'index.md': '---\ncan-layout: role:editor\n---\n', 'paper.md': '---\nname: P\n---\n', 'p.md': P, 'layouts/front.md': 'page\n' },
+    liveLayout ? { 'layouts/front.md': 'old\n' } : {});
+  const fresh = mk(false);
+  assert.deepEqual((await publish(fresh.store, 'editor', 'p.md')).body.carried, ['p.md', 'layouts/front.md']);
+  const live = mk(true);
+  assert.deepEqual((await publish(live.store, 'editor', 'p.md')).body.carried, ['p.md']);
+  assert.equal(new TextDecoder().decode(live.live!.get('layouts/front.md')), 'old\n');
+  const preset = memStore({ 'index.md': '---\ncan-layout: role:editor\n---\n', 'p.md': '---\nlayout: big-picture\n---\nx\n' }, {});
+  assert.deepEqual((await publish(preset.store, 'editor', 'p.md')).body.carried, ['p.md']);
+});

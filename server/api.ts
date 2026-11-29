@@ -1,5 +1,6 @@
 // The write API. Everything here is a trust boundary: paths, bodies and rights are re-checked
 // from the stored files at the default-branch head, never from what the client sends.
+import { PRESETS } from '../src/layout.ts';
 import { parseFile } from '../src/parse.ts';
 import { canCreate, classify, rightsFor, type ReadMeta } from '../src/permissions.ts';
 import { parseRef, resolvePath } from '../src/refs.ts';
@@ -278,7 +279,20 @@ async function publish({ req, env, store, user, readMeta }: Ctx) {
 
   const walk = async (file: string, s: Stored) => {
     carry(file, s);
-    for (const b of parseFile(text(s)).blocks) {
+    const parsed = parseFile(text(s));
+    const layout = parsed.meta.layout;
+    if (typeof layout === 'string' && !Object.hasOwn(PRESETS, layout) && /^[a-z0-9-]+$/.test(layout)) {
+      const p = `layouts/${layout}.md`;
+      if (!seen.has(p)) {
+        const ls = await store.read(p);
+        if (!ls) skip(p, 'missing');
+        else if (!(await editable(p))) skip(p, 'no rights');
+        // like continued pages: an already-live layout is left alone (a local dry run lists it)
+        else if (!store.local && (await store.read(p, LIVE))) mark(p);
+        else carry(p, ls);
+      }
+    }
+    for (const b of parsed.blocks) {
       if (b.meta.image) await image(file, b.meta.image);
       for (const m of b.body.matchAll(MD_IMAGE)) await image(file, m[1]!);
       const src = b.meta.src;
