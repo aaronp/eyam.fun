@@ -433,3 +433,33 @@ test('pages lists page files, signed in only', async () => {
   assert.equal((await call(m.store, null, '/api/pages')).status, 401);
   assert.deepEqual((await call(m.store, 'editor', '/api/pages')).body, { pages: ['committee.md', 'committee/index.md', 'index.md'] });
 });
+
+const TEASERS = (...srcs: string[]) => srcs.map((s) => `--- teaser\nsrc: ${s}\n---\n`).join('');
+const teaserStore = (page: string, extra: Record<string, string> = {}, live: Record<string, string> = {}) =>
+  memStore({ 'index.md': '---\ncan-layout: role:editor\n---\n', 'p.md': page, ...extra }, live);
+
+test('publish carries a new teaser target, not a live one', async () => {
+  const m = teaserStore(TEASERS('/new', '/old'), { 'new.md': 'n', 'old.md': 'o' }, { 'old.md': 'o' });
+  const r = await publish(m.store, 'editor', 'p.md');
+  assert.deepEqual(r.body.carried, ['p.md', 'new.md']);
+  assert.ok(!m.reads.includes('live:old.md'));
+});
+
+test('teaser target forms', async () => {
+  const m = memStore({
+    'index.md': '---\ncan-layout: role:editor\n---\n', 'carnival/index.md': '---\ncan-edit: category:carnival\n---\n',
+    'carnival/p.md': TEASERS('/carnival/new#x', '/carnival/gone', '/locked/a'),
+    'carnival/new.md': 'n', 'locked/index.md': '---\ncan-edit: role:other\n---\n', 'locked/a.md': 'l' }, {});
+  const r = await publish(m.store, 'category:carnival', 'carnival/p.md');
+  assert.deepEqual(r.body.carried, ['carnival/p.md', 'carnival/new.md']);
+  assert.deepEqual(r.body.skipped, [{ path: 'carnival/gone.md', reason: 'missing' }, { path: 'locked/a.md', reason: 'no rights' }]);
+});
+
+test('a dozen live link targets still publish', async () => {
+  const ns = Array.from({ length: 12 }, (_, i) => `t${i}.md`);
+  const files = Object.fromEntries(ns.map((n) => [n, 'x']));
+  const m = teaserStore(TEASERS(...ns.map((n) => `/${n.slice(0, -3)}`)), files, files);
+  const r = await publish(m.store, 'editor', 'p.md');
+  assert.equal(r.status, 200);
+  assert.deepEqual(r.body.carried, ['p.md']);
+});

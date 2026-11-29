@@ -222,8 +222,8 @@ async function upload({ req, url, env, store, user, readMeta }: Ctx) {
 const LIVE = 'live';
 const MAX_PUBLISH_BODY = 64 * 1024;
 // Subrequests (GitHub store): each carried file costs ~3 (main read, live read for its expectation, blob upload),
-// +1 if over 1 MB (blob read), +1 for each folder index.md its rights chain is first to read; a continued page
-// already live costs 2 (main read, live read). Fixed: ~8 (JWKS, live branch check, ref, commit, tree read, tree,
+// +1 if over 1 MB (blob read), +1 for each folder index.md its rights chain is first to read; a page with link
+// targets (continued, teaser) adds 2 branch file lists, and a target already live costs nothing. Fixed: ~8 (JWKS, live branch check, ref, commit, tree read, tree,
 // commit, ref update). So 12 files ≈ 44–56: Workers Free allows 50 per request, Paid 1000.
 const MAX_PUBLISH_FILES = 12;
 const SCHEME = /^[a-z][a-z0-9+.-]*:/i;
@@ -304,21 +304,24 @@ async function publish({ req, env, store, user, readMeta }: Ctx) {
         if (!ok) { skip(p, 'bad path'); continue; }
         await follow(p);
       }
-      const cont = b.type === 'story' ? b.meta.continued : undefined;
-      if (cont) {
-        const site = normalizePath(cont.startsWith('/') ? cont : `/${cont}`);
-        // routes in paper.md may point at other sources, so only the plain candidates count
-        const cands = site === null ? [] : contentCandidates(site, {}).map((c) => checkPath(c, 'md'));
-        if (!cands.length || cands.some((c) => !c)) { skip(site?.slice(1) || cont, 'bad path'); continue; }
-        let target: string | undefined;
-        for (const c of cands as string[]) if (carried.has(c) || (await store.read(c))) { target = c; break; }
-        if (!target) { skip(cands[0]!, 'missing'); continue; }
-        if (seen.has(target)) continue;
-        // A local store has no separate live branch, so a dry run lists every existing continued page.
-        if (!store.local && (await store.read(target, LIVE))) { mark(target); continue; }
-        await follow(target);
-      }
+      const ref = b.type === 'story' ? b.meta.continued : b.type === 'teaser' ? src : undefined;
+      if (ref) await linkTarget(ref);
     }
+  };
+  // Branch file lists (2 subrequests, once) instead of a read per target: live targets cost nothing.
+  let lists: { main: Set<string>; live: Set<string> } | undefined;
+  const linkTarget = async (ref: string) => {
+    const bare = ref.split('#')[0]!;
+    const site = normalizePath(bare.startsWith('/') ? bare : `/${bare}`);
+    // routes in paper.md may point at other sources, so only the plain candidates count
+    const cands = site === null ? [] : contentCandidates(site, {}).map((c) => checkPath(c, 'md'));
+    if (!cands.length || cands.some((c) => !c)) return skip(site?.slice(1) || bare, 'bad path');
+    lists ??= { main: new Set(await store.list()), live: store.local ? new Set() : new Set(await store.list(LIVE)) };
+    const target = (cands as string[]).find((c) => carried.has(c) || lists!.main.has(c));
+    if (!target) return skip(cands[0]!, 'missing');
+    // A local store has no separate live branch, so a dry run lists every existing target.
+    if (seen.has(target) || lists.live.has(target)) return;
+    await follow(target);
   };
   const follow = async (p: string) => {
     if (seen.has(p)) return;
