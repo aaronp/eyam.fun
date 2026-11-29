@@ -6,11 +6,13 @@ layout: front
 --- story
 headline: Notice to readers
 byline: The editor
+size: brief
 ---
 [A short notice that fills the masthead box, since this block has no slot.]
 
 --- story
 slot: hero
+size: lead
 kicker: Village life
 headline: Walkers fill the lane for Plague Sunday
 summary: The route ran from the church to the well

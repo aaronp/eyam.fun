@@ -44,6 +44,7 @@ test('layout-demo uses the front layout; layout files are not pages', async () =
   assert.ok(html.includes('layout="front"'));
   assert.ok(html.includes('<news-box name="hero"'));
   assert.ok(html.includes('Walkers fill the lane for Plague Sunday'));
+  assert.match(html, /<news-story[^>]*size="lead"[^>]*>(?:(?!<\/news-story>).)*Walkers fill/s);
   assert.equal((await loadPage(new URL('/layouts/front', 'http://x'), opts)).status, 'not-found');
 });
 
