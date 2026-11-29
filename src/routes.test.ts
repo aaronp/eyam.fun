@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { describe, it } from 'node:test'
-import { contentCandidates, neighbours, normalizePath, sectionIndex, withParams } from './routes.ts'
+import { contentCandidates, isPageFile, neighbours, normalizePath, sectionIndex, withParams } from './routes.ts'
 
 const sections = [
   { name: 'Front', path: '/' },
@@ -62,5 +62,12 @@ describe('withParams', () => {
     assert.equal(withParams('https://x.org/a', q), 'https://x.org/a')
     assert.equal(withParams('//x.org/a', q), '//x.org/a')
     assert.equal(withParams('/news', new URLSearchParams()), '/news')
+  })
+})
+
+describe('isPageFile', () => {
+  it('keeps pages, drops layouts, dated, paper, parts', () => {
+    for (const p of ['index.md', 'a/b.md', 'paper/x.md', 'layouts.md']) assert.equal(isPageFile(p), true, p)
+    for (const p of ['layouts/front.md', '@2026-04-02/index.md', 'a/@x/b.md', 'paper.md', 'parts/t.md', 'news/parts/x.md']) assert.equal(isPageFile(p), false, p)
   })
 })

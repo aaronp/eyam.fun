@@ -141,3 +141,31 @@ test('githubStore commit checks expectations at the head commit from one tree re
   assert.equal(await t.commit([{ path: 'a.md', bytes: enc('y') }], 'm', undefined, { 'a.md': 'S1', 'n.md': null }), 'C');
   assert.ok(trunc.calls.some((c) => c.url.endsWith('/contents/a.md?ref=H')));
 });
+
+test('githubStore list gives blob paths on the branch', async () => {
+  const { f } = fake((_m, url) =>
+    url === `${API}/git/ref/heads/main` ? { status: 200, json: { object: { sha: 'c1' } } }
+      : url === `${API}/git/commits/c1` ? { status: 200, json: { tree: { sha: 't1' } } }
+      : url === `${API}/git/trees/t1?recursive=1` ? { status: 200, json: { truncated: false, tree: [{ path: 'd/b.md', type: 'blob' }, { path: 'd', type: 'tree' }, { path: 'a.md', type: 'blob' }] } }
+      : { status: 404 });
+  assert.deepEqual(await githubStore({ repo: 'o/r', token: 'T', fetch: f }).list(), ['a.md', 'd/b.md']);
+});
+
+test('githubStore list refuses a truncated tree', async () => {
+  const { f } = fake((_m, url) =>
+    url.includes('/git/ref/') ? { status: 200, json: { object: { sha: 'c1' } } }
+      : url.includes('/git/commits/') ? { status: 200, json: { tree: { sha: 't1' } } }
+      : { status: 200, json: { truncated: true, tree: [] } });
+  await assert.rejects(githubStore({ repo: 'o/r', token: 'T', fetch: f }).list(), /truncated/);
+});
+
+test('localStore list gives file paths', async () => {
+  const dir = await mkdtemp(join(tmpdir(), 'store-'));
+  try {
+    const s = localStore(dir);
+    await s.commit([{ path: 'd/b.md', bytes: enc('b') }, { path: 'a.md', bytes: enc('a') }], 'm');
+    assert.deepEqual(await s.list(), ['a.md', 'd/b.md']);
+  } finally {
+    await rm(dir, { recursive: true });
+  }
+});

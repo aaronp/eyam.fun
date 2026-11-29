@@ -63,3 +63,9 @@ export function withParams(href: string, search: URLSearchParams): string {
   const q = own.toString()
   return base + (q ? `?${q}` : '') + hash
 }
+
+/** A page you can link to: not a layout, a dated edition, the paper file or a parts file. */
+export function isPageFile(path: string): boolean {
+  const segs = path.split('/')
+  return !path.startsWith('layouts/') && path !== 'paper.md' && !segs.some((s) => s.startsWith('@') || s === 'parts')
+}

@@ -4,7 +4,7 @@ import { PRESETS } from '../src/layout.ts';
 import { parseFile } from '../src/parse.ts';
 import { canCreate, classify, rightsFor, type ReadMeta } from '../src/permissions.ts';
 import { parseRef, resolvePath } from '../src/refs.ts';
-import { contentCandidates, normalizePath } from '../src/routes.ts';
+import { contentCandidates, isPageFile, normalizePath } from '../src/routes.ts';
 import { devRoutes, verify, type Env } from './auth.ts';
 import { blobSha, StoreConflict, text, type Store, type Stored } from './store.ts';
 
@@ -352,7 +352,11 @@ async function publish({ req, env, store, user, readMeta }: Ctx) {
   }
 }
 
+async function pages({ store }: Ctx) {
+  return json({ pages: (await store.list()).filter((p) => checkPath(p, 'md') && isPageFile(p)) });
+}
+
 const ROUTES: Record<string, (c: Ctx) => Promise<Response>> = {
-  'GET /api/me': me, 'GET /api/file': file, 'POST /api/save': save, 'POST /api/upload': upload,
+  'GET /api/me': me, 'GET /api/pages': pages, 'GET /api/file': file, 'POST /api/save': save, 'POST /api/upload': upload,
   'POST /api/publish': publish,
 };

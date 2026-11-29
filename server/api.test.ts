@@ -39,6 +39,7 @@ function memStore(init: Record<string, string> = {}, liveInit?: Record<string, s
       return `c${commits.length}`;
     },
     async hasBranch(b) { return b !== 'live' || !!live; },
+    async list(branch) { return [...on(branch).keys()].sort(); },
   };
   return { store, files, live, commits, reads, failWith: (e: Error) => (fail = e), beforeCommit: (f: () => void) => (before = f) };
 }
@@ -424,4 +425,11 @@ test('publish carries the page layout only when it is not live yet', async () =>
   assert.equal(new TextDecoder().decode(live.live!.get('layouts/front.md')), 'old\n');
   const preset = memStore({ 'index.md': '---\ncan-layout: role:editor\n---\n', 'p.md': '---\nlayout: big-picture\n---\nx\n' }, {});
   assert.deepEqual((await publish(preset.store, 'editor', 'p.md')).body.carried, ['p.md']);
+});
+
+test('pages lists page files, signed in only', async () => {
+  const m = memStore(Object.fromEntries(['index.md', 'paper.md', 'committee.md', 'committee/index.md', 'layouts/front.md', '@2026-04-02/index.md',
+    'parts/today.md', 'news/parts/x.md', 'news/images/a.jpg', '.github/x.md'].map((p) => [p, 'x'])));
+  assert.equal((await call(m.store, null, '/api/pages')).status, 401);
+  assert.deepEqual((await call(m.store, 'editor', '/api/pages')).body, { pages: ['committee.md', 'committee/index.md', 'index.md'] });
 });

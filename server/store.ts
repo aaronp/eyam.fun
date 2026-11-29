@@ -7,6 +7,8 @@ export interface Store {
   /** `expect`: path → blob sha (or null = must not exist) at the commit's base; any mismatch throws StoreConflict. */
   commit(files: { path: string; bytes: Uint8Array }[], message: string, branch?: string, expect?: Expectations): Promise<string>;
   hasBranch(branch: string): Promise<boolean>;
+  /** Every file path (blobs only) on `branch`, sorted. */
+  list(branch?: string): Promise<string[]>;
   local: boolean;
 }
 export type Expectations = Record<string, string | null>;
@@ -69,6 +71,11 @@ export function githubStore(o: { repo: string; token: string; branch?: string; f
     return { bytes: fromB64(b.content), sha: j.sha };
   };
 
+  const headOf = async (branch: string) => {
+    const head: string = (await ok(await call('GET', `/git/ref/heads/${branch}`), 'ref')).object.sha;
+    return { head, baseTree: (await ok(await call('GET', `/git/commits/${head}`), 'commit')).tree.sha as string };
+  };
+
   return {
     local: false,
     read: (path, branch = def) => read(path, branch),
@@ -78,9 +85,13 @@ export function githubStore(o: { repo: string; token: string; branch?: string; f
       await ok(r, 'ref');
       return true;
     },
+    async list(branch = def) {
+      const t = await ok(await call('GET', `/git/trees/${(await headOf(branch)).baseTree}?recursive=1`), 'tree read');
+      if (t.truncated) throw new Error('GitHub tree truncated');
+      return (t.tree as { path: string; type: string }[]).filter((e) => e.type === 'blob').map((e) => e.path).sort();
+    },
     async commit(files, message, branch = def, expect = {}) {
-      const head: string = (await ok(await call('GET', `/git/ref/heads/${branch}`), 'ref')).object.sha;
-      const baseTree: string = (await ok(await call('GET', `/git/commits/${head}`), 'commit')).tree.sha;
+      const { head, baseTree } = await headOf(branch);
       // Expectations are checked at this exact head commit; the PATCH below (force: false) fails if the branch moves after.
       // One recursive tree read gives every blob sha; a truncated tree (huge repo) falls back to a read per file.
       if (Object.keys(expect).length) {

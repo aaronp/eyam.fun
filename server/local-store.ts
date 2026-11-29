@@ -1,6 +1,6 @@
 // Dev-only store over a folder (node:fs). Never imported by the Pages Function.
-import { mkdir, readFile, writeFile } from 'node:fs/promises';
-import { dirname, resolve as res, sep } from 'node:path';
+import { mkdir, readdir, readFile, writeFile } from 'node:fs/promises';
+import { dirname, join, relative, resolve as res, sep } from 'node:path';
 import { blobSha, checkExpect, type Store } from './store.ts';
 
 export function localStore(dir: string): Store {
@@ -23,6 +23,10 @@ export function localStore(dir: string): Store {
       }
     },
     async hasBranch() { return true; },
+    async list() {
+      const ents = await readdir(res(dir), { recursive: true, withFileTypes: true });
+      return ents.filter((e) => e.isFile()).map((e) => relative(res(dir), join(e.parentPath, e.name)).split(sep).join('/')).sort();
+    },
     async commit(files, _message, _branch, expect = {}) {
       // ponytail: check-then-write is not atomic; fine for one dev process, a lock file if several ever write.
       await checkExpect(expect, (p) => store.read(p));
