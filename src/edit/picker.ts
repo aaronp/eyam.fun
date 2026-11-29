@@ -24,7 +24,7 @@ export async function newPage(): Promise<string | null> {
   return site;
 }
 
-/** Picks a link target; the title is for link text. Null = cancelled. */
+/** Picks a link target; the title is for link text. `stories` defaults to on (pages expand to their stories); pass false to pick pages only. Null = cancelled. */
 export async function pickTarget(o: { web?: boolean; stories?: boolean }): Promise<Target | null> {
   const files = await api().pages();
   // ponytail: one read per page for titles; add titles to /api/pages if the paper grows past ~100 pages
@@ -63,7 +63,7 @@ export async function pickTarget(o: { web?: boolean; stories?: boolean }): Promi
         }) })));
     };
     const rowButton = (r: PageRow) => el('button', { type: 'button', className: 'ed-pick-row', title: r.site, onclick: guard(async () => {
-      if (o.stories) await expand(r); else finish({ href: r.site, title: r.title });
+      if (o.stories !== false) await expand(r); else finish({ href: r.site, title: r.title });
     }) }, r.title, el('small', { textContent: ` ${r.site}` }));
     const render = () => { expanded = false; list.replaceChildren(...filterRows(rows, q.value).map(rowButton)); };
     q.oninput = render;
@@ -84,6 +84,7 @@ export async function pickTarget(o: { web?: boolean; stories?: boolean }): Promi
       if (e.key === 'Escape') e.stopPropagation(); // cancels the picker only, not the panel editor behind it
       if (e.key !== 'Enter' || e.target !== q) return;
       e.preventDefault();
+      // in the expanded (stories) view Enter does nothing: click "whole page" or a story
       if (!expanded) list.querySelector('button')?.click(); // Enter picks the first visible row
     });
     d.addEventListener('close', () => { d.remove(); resolve(result); });
@@ -92,4 +93,5 @@ export async function pickTarget(o: { web?: boolean; stories?: boolean }): Promi
   });
 }
 
+/** Like pickTarget but returns just the link; `stories` defaults to on. */
 export const pickLink = async (o: { web?: boolean; stories?: boolean }): Promise<string | null> => (await pickTarget(o))?.href ?? null;
