@@ -141,6 +141,8 @@ Use the page's Sign in link (or open `/api/dev-login?return=/`) and pick admin, 
 
 `make dev` opens `/start.html`, a dev-only index with cards for the layout demo, the playground and the Studio prototype (`dev/studio-prototype.html`), plus the front page in each style. Neither is built or deployed.
 
+`/studio.html` bootstraps a new paper: name and style, the front page's layout (a preset, a layout file, or a new blank one), the page tree with each page's path and layout, then **Write**. It fills every box with placeholder text (front-page boxes after the lead become teasers to the top-level pages) and writes one file per page, matching the tree (`news/index.md` for a page with children, `committee.md` without). Write needs sign-in, shows what it will create, replace and leave alone first, replaces the generated pages (the front page included), edits `paper.md` (name, motto, style, the menu) and keeps its other keys. It writes at most 20 files. The draft is kept in the tab until you start again. It is never built or deployed.
+
 With `bun run dev` running, open `/playground.html` to try layouts, panels, photos, pages, sections and styles with no sign-in. It runs the real editor on in-memory copies of the sample pages: Save keeps changes in this browser tab (they survive a reload), **Show changes** lists each changed file's text so you can copy a design into real content, and **Reset** brings the sample back. Nothing is written to disk, and the playground is never built or deployed.
 
 The editor bar also has **Sections** (rename, reorder, add or remove menu entries; needs layout rights on the front page), **Page** (title, style and menu entry for the current page) and **+ Page** (create a page at a path, optionally adding it to the menu).
