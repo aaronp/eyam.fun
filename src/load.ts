@@ -1,3 +1,4 @@
+import { parseLayout, PRESETS, type LayoutNode } from './layout.ts';
 import { parseFile, type Block, type Meta } from './parse.ts';
 import { parseRef, resolvePath, versionFor, type PinContext, type Ref } from './refs.ts';
 import { contentCandidates, normalizePath, sectionIndex, type Section } from './routes.ts';
@@ -25,6 +26,7 @@ export interface LoadedPage {
   status: 'ok' | 'not-found' | 'no-issue' | 'error'; message?: string;
   path: string; search: URLSearchParams; paper?: Paper; style: Style;
   title: string; layout?: string; renderer?: string; section: number;
+  tree?: LayoutNode; layoutMissing?: boolean; layoutSkipped?: number;
   file?: FileRef; blocks: ResolvedBlock[]; asset: (file: FileRef, p: string) => string;
 }
 
@@ -57,7 +59,7 @@ export async function loadPage(
       }
     },
   };
-  if (path === null) return { ...page, status: 'not-found' };
+  if (path === null || path === '/layouts' || path.startsWith('/layouts/')) return { ...page, status: 'not-found' };
 
   const read = (f: FileRef): Promise<string | null> => {
     let text = cache.get(keyOf(f));
@@ -211,11 +213,25 @@ export async function loadPage(
     return out;
   };
 
+  const layout = str(meta.layout) || undefined;
+  let layoutInfo: Pick<LoadedPage, 'tree' | 'layoutMissing' | 'layoutSkipped'> = {};
+  if (layout && !Object.hasOwn(PRESETS, layout)) {
+    layoutInfo = { layoutMissing: true };
+    if (/^[a-z0-9-]+$/.test(layout)) {
+      try {
+        const text = await read({ source: 'main', path: `layouts/${layout}.md`, version: versionFor('main', undefined, pins) });
+        const parsed = text === null ? null : parseLayout(text);
+        if (parsed?.root) layoutInfo = { tree: parsed.root, layoutSkipped: parsed.skipped || undefined };
+      } catch { /* unreadable layout file counts as missing */ }
+    }
+  }
+
   return {
     ...page,
+    ...layoutInfo,
     style: [search.get('style'), str(meta.style), paper.style].find(isStyle) ?? 'broadsheet',
     title: str(meta.title) || paper.sections[page.section]?.name || paper.name,
-    layout: str(meta.layout) || undefined,
+    layout,
     renderer: str(meta.renderer) || undefined,
     file: found.file,
     blocks: await expand(blocks, found.file, 0, new Set([keyOf(found.file)])),

@@ -39,6 +39,15 @@ const main = memorySource({
   'weather.md': '--- include\nsrc: weather:today.md\n---\n',
   'games.md': '--- crossword\nsrc: games/c.json\n---\n',
   'games/c.json': '{"size":5}',
+  'layouts/front.md': 'page rows\n  top\n  bottom\n',
+  '@T/layouts/front.md': 'page\n',
+  'uses.md': '---\nlayout: front\n---\nHi',
+  '@T/uses.md': '---\nlayout: front\n---\nHi',
+  'missing.md': '---\nlayout: nope\n---\nHi',
+  'evil.md': '---\nlayout: ../paper\n---\nHi',
+  'preset.md': '---\nlayout: big-picture\n---\nHi',
+  'bad-lines.md': '---\nlayout: badl\n---\nHi',
+  'layouts/badl.md': 'page rows\n  ok\n  Bad\n',
 });
 
 const weatherCalls: string[] = [];
@@ -201,4 +210,24 @@ test('page file and block indexes', async () => {
   assert.deepEqual(p.file, { source: 'main', path: 'news/index.md', version: 'live' });
   assert.equal(p.blocks[0]!.index, 0);
   assert.equal(p.blocks[0]!.parts![0]!.index, 0);
+});
+
+test('layout file: loaded, at the issue version, presets untouched', async () => {
+  const p = await load('/uses');
+  assert.deepEqual(p.tree?.kids.map((k) => k.name), ['top', 'bottom']);
+  assert.equal((await load('/uses?issue=T')).tree?.kids.length, 0); // the @T copy is a single box
+  const pre = await load('/preset');
+  assert.equal(pre.tree, undefined); assert.equal(pre.layoutMissing, undefined); assert.equal(pre.layout, 'big-picture');
+});
+
+test('layout file: missing, invalid name, skipped lines', async () => {
+  for (const path of ['/missing', '/evil']) {
+    const p = await load(path);
+    assert.equal(p.tree, undefined); assert.equal(p.layoutMissing, true); assert.equal(p.status, 'ok');
+  }
+  assert.equal((await load('/bad-lines')).layoutSkipped, 1);
+});
+
+test('/layouts/… is not a reader page', async () => {
+  assert.equal((await load('/layouts/front')).status, 'not-found');
 });
