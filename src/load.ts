@@ -1,4 +1,5 @@
 import { boxesOf, parseLayout, PRESETS, type LayoutNode } from './layout.ts';
+import { anchorOf } from './render.ts';
 import { parseFile, type Block, type Meta } from './parse.ts';
 import { parseRef, resolvePath, versionFor, type PinContext, type Ref } from './refs.ts';
 import { contentCandidates, normalizePath, sectionIndex, type Section } from './routes.ts';
@@ -16,6 +17,10 @@ export interface ResolvedBlock extends Block {
   parts?: ResolvedBlock[];
   included?: FileRef;
   data?: string | null;
+  /** A teaser whose target page is missing: hidden from readers, shown when editing. */
+  quiet?: true;
+  /** Edit-mode-only note shown above the panel. */
+  note?: string;
   link?: { headline: string; summary: string; href: string; label: string };
 }
 export interface Paper {
@@ -162,17 +167,23 @@ export async function loadPage(
     return { source: from.source, path: resolvePath(from.path, r.path), version: r.tag ? versionFor(from.source, r.tag, pins) : from.version };
   };
 
-  const linkTo = async (src: string): Promise<ResolvedBlock['link'] | null> => {
+  const linkTo = async (full: string): Promise<{ link: NonNullable<ResolvedBlock['link']>; note?: string } | null> => {
+    const [src = '', id = ''] = full.split('#', 2);
     const site = normalizePath(src.startsWith('/') ? src : `/${src}`);
     if (site === null) return null;
     const target = await findPage(site, pins);
     if (!target) return null;
     const t = parseFile(target.text);
-    const story = t.blocks.find((b) => b.type === 'story');
+    const stories = t.blocks.filter((b) => b.type === 'story');
+    const hit = id ? stories.find((b) => anchorOf(b) === id) : undefined;
+    const story = hit ?? stories[0];
     const i = sectionIndex(site, paper.sections);
     return {
-      headline: story?.meta.headline ?? '', summary: story?.meta.summary ?? '', href: site,
-      label: i >= 0 ? `page ${i + 1}` : str(t.meta.title) || site,
+      link: {
+        headline: story?.meta.headline ?? '', summary: story?.meta.summary ?? '', href: hit ? `${site}#${id}` : site,
+        label: i >= 0 ? `page ${i + 1}` : str(t.meta.title) || site,
+      },
+      note: id && !hit ? `Story not found: #${id}` : undefined,
     };
   };
 
@@ -196,11 +207,11 @@ export async function loadPage(
             out.push({ ...b, file, index: i, included, parts: await expand(parseFile(text).blocks, included, depth + 1, new Set(visited).add(keyOf(f))) });
           }
         } else if (b.type === 'teaser' && src) {
-          const link = await linkTo(src);
-          out.push(link ? { ...b, file, index: i, link } : placeholder(`Missing: ${src}`, file, i, b.meta.slot));
+          const r = await linkTo(src);
+          out.push(r ? { ...b, file, index: i, link: r.link, ...(r.note && { note: r.note }) } : { ...placeholder(`Missing: ${src}`, file, i, b.meta.slot), quiet: true });
         } else if (b.type === 'story' && b.meta.continued) {
-          const link = await linkTo(b.meta.continued);
-          out.push(link ? { ...b, file, index: i, link } : { ...b, file, index: i });
+          const r = await linkTo(b.meta.continued);
+          out.push(r ? { ...b, file, index: i, link: r.link } : { ...b, file, index: i });
         } else if (src) {
           out.push({ ...b, file, index: i, data: await read(refFile(file, src)) });
         } else {

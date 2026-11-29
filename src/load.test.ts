@@ -148,11 +148,34 @@ test('teaser', async () => {
   assert.deepEqual(p.blocks[0]?.link, { headline: 'H', summary: 'S', href: '/news/plague-walk', label: 'page 2' });
 });
 
+const teaserTo = async (src: string) => (await loadPage(new URL('https://x.test/'), { ...opts, main: memorySource({ 'paper.md': PAPER, 'index.md': `--- teaser\nsrc: ${src}\n---\n`, 'committee.md': committee_text }) })).blocks[0]!;
+const committee_text = '--- story\nheadline: Members\nsummary: Who\n---\nB\n--- story\nheadline: Minutes of May\nid: minutes\nsummary: What was said\n---\nB\n';
+
+test('teaser to a story', async () => {
+  const b = await teaserTo('/committee#minutes');
+  assert.deepEqual(b.link, { headline: 'Minutes of May', summary: 'What was said', href: '/committee#minutes', label: '/committee' });
+  assert.equal((await teaserTo('/committee#members')).link?.headline, 'Members');
+});
+
+test('teaser to an unknown story falls back to the page', async () => {
+  const b = await teaserTo('/committee#gone');
+  assert.equal(b.link?.href, '/committee');
+  assert.equal(b.note, 'Story not found: #gone');
+});
+
+test('teaser src forms', async () => {
+  assert.equal((await teaserTo('committee#minutes')).link?.href, '/committee#minutes');
+  assert.deepEqual((await teaserTo('/committee#')).link, (await teaserTo('/committee')).link);
+});
+
 test('missing teaser and page', async () => {
   const m = memorySource({ 'paper.md': PAPER, 'index.md': '--- teaser\nsrc: nowhere\n---\n' });
   const p = await loadPage(new URL('https://x.test/'), { ...opts, main: m });
   assert.equal(p.blocks[0]?.type, 'placeholder');
   assert.equal(p.blocks[0]?.meta.message, 'Missing: nowhere');
+  assert.equal(p.blocks[0]?.quiet, true);
+  const inc = await loadPage(new URL('https://x.test/'), { ...opts, main: memorySource({ 'paper.md': PAPER, 'index.md': '--- include\nsrc: nowhere.md\n---\n' }) });
+  assert.equal(inc.blocks[0]?.quiet, undefined);
   const nf = await load('/nope');
   assert.equal(nf.status, 'not-found');
   assert.equal(nf.paper?.name, 'Live Courier');

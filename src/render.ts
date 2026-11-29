@@ -1,6 +1,7 @@
 import type { LoadedPage, ResolvedBlock } from './load.ts';
 import { assignSlots, boxesOf, placements, treePlacements, type LayoutNode, type Placement } from './layout.ts';
 import { esc, renderMarkdown, safeImageUrl, safeUrl } from './markdown.ts';
+import type { Block } from './parse.ts';
 import { withParams } from './routes.ts';
 
 export interface RenderCtx { page: LoadedPage; placement: Placement; href: (path: string) => string; id?: string }
@@ -114,9 +115,12 @@ export function pagePlacements(page: LoadedPage): Placement[] {
 const edAttrs = (f: { source: string; path: string }, index: number) => ` data-file="${esc(`${f.source}:${f.path}`)}" data-block="${index}"`;
 
 /** A story's anchor id: explicit `id` or the headline slug, made unique across the page via `used`. */
+export const anchorOf = (b: Block): string =>
+  b.type !== 'story' ? '' : /^[\w-]+$/.test(b.meta.id ?? '') ? b.meta.id! : slug(b.meta.headline ?? '');
+
 function storyId(b: ResolvedBlock, used: Set<string>): string {
-  if (b.type !== 'story') return '';
-  const base = /^[\w-]+$/.test(b.meta.id ?? '') ? b.meta.id! : slug(b.meta.headline ?? '');
+  const base = anchorOf(b);
+  if (!base) return '';
   let id = base;
   for (let n = 2; id && used.has(id); n++) id = `${base}-${n}`;
   used.add(id);
@@ -139,9 +143,10 @@ function renderInner(b: ResolvedBlock, placement: Placement, page: LoadedPage, h
 export function renderPanel(b: ResolvedBlock, placement: Placement, page: LoadedPage, opts: { edit?: boolean } = {}, used: Set<string> = new Set()): string {
   const href = (p: string) => withParams(p, page.search);
   const edit = !!opts.edit;
+  if (b.quiet && !edit) return '';
   const id = storyId(b, used);
   const isInclude = b.type === 'include' && !!b.parts;
-  let inner = renderInner(b, placement, page, href, used, edit, id);
+  let inner = (edit && b.note ? ph(b.note) : '') + renderInner(b, placement, page, href, used, edit, id);
   if (isInclude && b.meta.fit === 'clip') inner += clipActions(b, { page, placement, href });
   return `<news-story${id ? ` id="${esc(id)}"` : ''}${b.type === 'story' || isInclude ? displayAttrs(b.meta) : ''} size="${placement.size}" span="${placement.span}" rows="${placement.rows}" data-type="${esc(b.type)}"${edit ? edAttrs(b.file, b.index) : ''}>${inner}</news-story>`;
 }

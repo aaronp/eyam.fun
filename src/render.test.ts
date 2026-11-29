@@ -167,3 +167,22 @@ test('layout tree: missing layout falls back to the grid with a notice; skipped 
   assert.ok(renderPage(p, { edit: true }).includes('Layout f: 2 lines skipped'));
   assert.ok(renderPage(page([blk('story', {})], { tree, layout: 'f', layoutSkipped: 1 }), { edit: true }).includes('Layout f: 1 line skipped'));
 });
+
+test('quiet placeholder hidden for readers', () => {
+  const q = blk('placeholder', { message: 'Missing: x' }, '', { quiet: true });
+  assert.ok(!renderPage(page([q])).includes('Missing: x'));
+  assert.ok(renderPage(page([q]), { edit: true }).includes('Missing: x'));
+  const tree2 = parseLayout('page rows\n  top\n').root!;
+  assert.ok(!renderPage(page([q], { tree: tree2, layout: 'f' })).includes('<news-story'));
+});
+
+test('note shown in edit mode only', () => {
+  const t = blk('teaser', {}, '', { note: 'Story not found: #z', link: { headline: 'W', summary: 's', href: '/a', label: 'A' } });
+  assert.ok(!renderPage(page([t])).includes('Story not found'));
+  assert.ok(renderPage(page([t]), { edit: true }).includes('Story not found: #z'));
+});
+
+test('storyId uses explicit id', () => {
+  const h = renderPage(page([blk('story', { headline: 'X' }), blk('story', { headline: 'X' }), blk('story', { headline: 'Y', id: 'mine' })]));
+  assert.ok(h.includes('id="x"') && h.includes('id="x-2"') && h.includes('id="mine"'));
+});
