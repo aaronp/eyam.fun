@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { placements, parseLayout } from './layout.ts';
+import { placements, parseLayout, boxesOf, assignSlots, treePlacements } from './layout.ts';
 import type { Block } from './parse.ts';
 
 const words = (n: number) => Array(n).fill('w').join(' ');
@@ -109,4 +109,29 @@ test('parseLayout: lines under a box are skipped with their subtree', () => {
 
 test('parseLayout: a single box is a valid layout', () => {
   assert.deepEqual(parseLayout('page\n').root, { name: 'page', size: { kind: 'grow', n: 1 }, kids: [] });
+});
+
+const s = (slot?: string): Block => ({ type: 'story', meta: slot ? { slot } : {}, body: 'x' });
+const boxes = boxesOf(parseLayout('page rows\n  a\n  g cols\n    b\n    c\n').root!);
+
+test('boxesOf: depth-first order', () => assert.deepEqual(boxes.map((b) => b.name), ['a', 'b', 'c']));
+
+test('assignSlots: rules 1-4', () => {
+  // block1 → c (rule 1); block0 → a, block2 → b (rule 2); block3 unknown slot, no empty box left → last box c (rule 3)
+  assert.deepEqual(assignSlots(boxes, [s(), s('c'), s(), s('nope')]), [[0], [2], [1, 3]]);
+  // several named into one box stack in page order (rule 4)
+  assert.deepEqual(assignSlots(boxes, [s('b'), s('b')]), [[], [0, 1], []]);
+  // a box filled by rule 2 is not reused while another box is empty
+  assert.deepEqual(assignSlots(boxes, [s(), s(), s(), s()]), [[0], [1], [2, 3]]);
+});
+
+test('assignSlots: one-box layout takes everything; unnamed duplicate box receives rule-2 blocks', () => {
+  assert.deepEqual(assignSlots(boxesOf(parseLayout('page\n').root!), [s('x'), s()]), [[0, 1]]);
+  const dup = boxesOf(parseLayout('page rows\n  a\n  a\n').root!);
+  assert.deepEqual(assignSlots(dup, [s('a'), s()]), [[0], [1]]);
+});
+
+test('treePlacements', () => {
+  assert.deepEqual(treePlacements([s(), { ...s(), meta: { size: 'brief' } }, s()]).map((p) => p.size), ['lead', 'brief', 'column']);
+  assert.ok(treePlacements([s(), s()]).every((p) => p.span === 1 && p.rows === 1));
 });

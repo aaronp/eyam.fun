@@ -94,3 +94,38 @@ export function parseLayout(fileText: string): ParsedLayout {
   }
   return { root, skipped };
 }
+
+// Boxes (nodes without `dir`) depth-first, in file order.
+export function boxesOf(root: LayoutNode): LayoutNode[] {
+  return root.dir ? root.kids.flatMap(boxesOf) : [root];
+}
+
+// Per box, the block indices it holds, in page order.
+// Rule 1: `slot:` matches a box name (a '' name never matches).
+// Rule 2: other blocks, in page order, fill the first empty box.
+// Rule 3: if none is empty, the last box takes the block. Rule 4: boxes stack.
+export function assignSlots(boxes: readonly LayoutNode[], blocks: readonly Block[]): number[][] {
+  const out: number[][] = boxes.map((): number[] => []);
+  const rest: number[] = [];
+  blocks.forEach((b, i) => {
+    const slot = b.meta.slot;
+    const k = slot ? boxes.findIndex((x) => x.name !== '' && x.name === slot) : -1;
+    if (k >= 0) out[k]!.push(i);
+    else rest.push(i);
+  });
+  for (const i of rest) {
+    const empty = out.findIndex((ids) => ids.length === 0);
+    (empty >= 0 ? out[empty]! : out[out.length - 1]!).push(i);
+  }
+  for (const ids of out) ids.sort((a, b) => a - b);
+  return out;
+}
+
+// Tree-layout placements: `size:` meta when valid, else lead for the first block, else column.
+export function treePlacements(blocks: readonly Block[]): Placement[] {
+  return blocks.map((b, i) => {
+    const size = b.meta.size;
+    const kind: Size = size && SIZES.includes(size) ? (size as Size) : i === 0 ? 'lead' : 'column';
+    return p(kind, 1, 1);
+  });
+}
