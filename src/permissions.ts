@@ -2,7 +2,7 @@ import { parseFile, type Meta } from './parse.ts';
 
 export interface Rights { layout: boolean; edit: boolean }
 export type ReadMeta = (path: string) => Promise<Meta | null>;
-export const DISPLAY_KEYS: readonly string[] = ['size', 'span', 'rows', 'fit', 'image-pos', 'columns'];
+export const DISPLAY_KEYS: readonly string[] = ['size', 'span', 'rows', 'fit', 'image-pos', 'columns', 'slot'];
 
 export function claimSet(claims: Record<string, unknown>): Set<string> {
   const out = new Set<string>();
@@ -60,8 +60,9 @@ export async function canCreate(path: string, claims: ReadonlySet<string>, readM
   return (await rightsFor([...dir, 'index.md'].join('/'), claims, readMeta, admin)).layout;
 }
 
-export function classify(oldText: string, newText: string): { layout: boolean; content: boolean } {
+export function classify(oldText: string, newText: string, path?: string): { layout: boolean; content: boolean } {
   if (oldText === newText) return { layout: false, content: false };
+  if (path?.startsWith('layouts/')) return { layout: true, content: false }; // a layout file's tree is its body
   const a = parseFile(oldText);
   const b = parseFile(newText);
   let layout = JSON.stringify(a.meta) !== JSON.stringify(b.meta) || a.blocks.length !== b.blocks.length;

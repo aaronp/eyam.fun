@@ -162,7 +162,7 @@ async function save({ req, env, store, user, readMeta }: Ctx) {
       if (!(await canCreate(f.path, user.claims, readMeta, env.ADMIN_CLAIM))) return fail(403, 'cannot create here', { path: f.path, need: 'layout' });
       continue;
     }
-    const c = classify(text(stored), f.text);
+    const c = classify(text(stored), f.text, f.path);
     const r = await rightsFor(f.path, user.claims, readMeta, env.ADMIN_CLAIM);
     if (c.layout && !r.layout) return fail(403, 'layout change not allowed', { path: f.path, need: 'layout' });
     if (!r.edit) return fail(403, 'edit not allowed', { path: f.path, need: 'edit' });

@@ -59,3 +59,9 @@ test('classify more', () => {
   assert.equal(classify(two, swapped).layout, true);
   assert.equal(classify(t, t.replace('headline: H\nsize: 2', 'prose line\nsize: 2')).layout, true);
 });
+
+test('slot is a layout key; any change under layouts/ is layout', () => {
+  assert.deepEqual(classify('--- story\nslot: a\n---\nx', '--- story\nslot: b\n---\nx'), { layout: true, content: false });
+  assert.deepEqual(classify('page rows\n  a\n', 'page rows\n  b\n', 'layouts/front.md'), { layout: true, content: false });
+  assert.deepEqual(classify('page rows\n  a\n', 'page rows\n  b\n', 'news/x.md'), { layout: false, content: true });
+});

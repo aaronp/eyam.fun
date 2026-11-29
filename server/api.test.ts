@@ -143,6 +143,14 @@ test('content editor cannot escalate', async () => {
   assert.equal(no.status, 409); // base moved after the save above
 });
 
+test('can-edit only cannot change a layout file', async () => {
+  const L = 'page rows\n  a\n';
+  const m = memStore({ 'index.md': '---\ncan-layout: role:editor\ncan-edit: category:writer\n---\n', 'layouts/front.md': L });
+  const r = await save(m.store, 'category:writer', [{ path: 'layouts/front.md', text: 'page rows\n  b\n', baseSha: await sha(L) }]);
+  assert.equal(r.status, 403); assert.equal(r.body.need, 'layout');
+  assert.equal((await save(m.store, 'editor', [{ path: 'layouts/front.md', text: 'page rows\n  b\n', baseSha: await sha(L) }])).status, 200);
+});
+
 test('no rights at all → 403 need edit', async () => {
   const m = memStore({ 'a.md': DAY });
   const r = await save(m.store, 'category:carnival', [{ path: 'a.md', text: DAY.replace('body', 'x'), baseSha: await sha(DAY) }]);
