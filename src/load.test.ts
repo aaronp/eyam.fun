@@ -47,6 +47,8 @@ const main = memorySource({
   'evil.md': '---\nlayout: ../paper\n---\nHi',
   'preset.md': '---\nlayout: big-picture\n---\nHi',
   'bad-lines.md': '---\nlayout: badl\n---\nHi',
+  'nobox.md': '---\nlayout: nobox\n---\nHi',
+  'layouts/nobox.md': 'page rows\n  g cols\n',
   'layouts/badl.md': 'page rows\n  ok\n  Bad\n',
 });
 
@@ -226,6 +228,11 @@ test('layout file: missing, invalid name, skipped lines', async () => {
     assert.equal(p.tree, undefined); assert.equal(p.layoutMissing, true); assert.equal(p.status, 'ok');
   }
   assert.equal((await load('/bad-lines')).layoutSkipped, 1);
+});
+
+test('layout file: no boxes counts as missing', async () => {
+  const p = await load('/nobox');
+  assert.equal(p.layoutMissing, true); assert.equal(p.tree, undefined);
 });
 
 test('/layouts/… is not a reader page', async () => {

@@ -1,4 +1,4 @@
-import { parseLayout, PRESETS, type LayoutNode } from './layout.ts';
+import { boxesOf, parseLayout, PRESETS, type LayoutNode } from './layout.ts';
 import { parseFile, type Block, type Meta } from './parse.ts';
 import { parseRef, resolvePath, versionFor, type PinContext, type Ref } from './refs.ts';
 import { contentCandidates, normalizePath, sectionIndex, type Section } from './routes.ts';
@@ -221,7 +221,7 @@ export async function loadPage(
       try {
         const text = await read({ source: 'main', path: `layouts/${layout}.md`, version: versionFor('main', undefined, pins) });
         const parsed = text === null ? null : parseLayout(text);
-        if (parsed?.root) layoutInfo = { tree: parsed.root, layoutSkipped: parsed.skipped || undefined };
+        if (parsed?.root && boxesOf(parsed.root).length) layoutInfo = { tree: parsed.root, layoutSkipped: parsed.skipped || undefined };
       } catch { /* unreadable layout file counts as missing */ }
     }
   }
