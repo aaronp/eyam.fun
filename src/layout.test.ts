@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { placements } from './layout.ts';
+import { placements, parseLayout } from './layout.ts';
 import type { Block } from './parse.ts';
 
 const words = (n: number) => Array(n).fill('w').join(' ');
@@ -65,4 +65,41 @@ test('unknown and inherited preset names use the default rule', () => {
   const d = placements(five, 'broadsheet');
   assert.deepEqual(placements(five, 'broadsheet', 'nope'), d);
   assert.deepEqual(placements(five, 'broadsheet', 'constructor'), d);
+});
+
+const FRONT = `---\ntitle: Front page\n---\npage rows\n  masthead fixed 90px\n  hero grow 2\n  body cols grow 3\n    main grow 2\n    side rows\n      side-a\n      side-b fit\n    rail fixed 200px\n`;
+
+test('parseLayout: full tree with sizes and defaults', () => {
+  const { root, skipped } = parseLayout(FRONT);
+  assert.equal(skipped, 0);
+  assert.equal(root?.dir, 'rows');
+  assert.deepEqual(root?.kids.map((k) => [k.name, k.dir, k.size]), [
+    ['masthead', undefined, { kind: 'fixed', px: 90 }],
+    ['hero', undefined, { kind: 'grow', n: 2 }],
+    ['body', 'cols', { kind: 'grow', n: 3 }],
+  ]);
+  const side = root!.kids[2]!.kids[1]!;
+  assert.deepEqual(side.size, { kind: 'grow', n: 1 });
+  assert.deepEqual(side.kids.map((k) => [k.name, k.size]), [['side-a', { kind: 'grow', n: 1 }], ['side-b', { kind: 'fit' }]]);
+});
+
+test('parseLayout: bad lines are skipped and counted, with their subtree', () => {
+  const t = `page rows\n  ok\n  Bad Name\n    child\n  a fixed 10\n  b grow 0\n   odd-indent\n  # comment\n\n  c\n`;
+  const { root, skipped } = parseLayout(t);
+  assert.deepEqual(root?.kids.map((k) => k.name), ['ok', 'c']);
+  assert.equal(skipped, 5); // Bad Name, child, `fixed 10` (no px), `grow 0`, odd-indent
+});
+
+test('parseLayout: duplicate box names keep the first', () => {
+  const { root } = parseLayout('page rows\n  a\n  a\n');
+  assert.deepEqual(root?.kids.map((k) => k.name), ['a', '']);
+});
+
+test('parseLayout: no valid root', () => {
+  assert.equal(parseLayout('---\ntitle: x\n---\n').root, null);
+  assert.equal(parseLayout('  indented first\n').root, null);
+});
+
+test('parseLayout: a single box is a valid layout', () => {
+  assert.deepEqual(parseLayout('page\n').root, { name: 'page', size: { kind: 'grow', n: 1 }, kids: [] });
 });
