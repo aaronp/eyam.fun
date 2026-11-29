@@ -35,6 +35,18 @@ test('every section and issue loads cleanly', async () => {
   }
 });
 
+test('layout-demo uses the front layout; layout files are not pages', async () => {
+  const page = await loadPage(new URL('/layout-demo', 'http://x'), opts);
+  assert.equal(page.status, 'ok');
+  assert.deepEqual(page.tree?.kids.map((k) => k.name), ['masthead', 'hero', 'body']);
+  assert.ok(!page.layoutMissing);
+  const html = renderPage(page);
+  assert.ok(html.includes('layout="front"'));
+  assert.ok(html.includes('<news-box name="hero"'));
+  assert.ok(html.includes('Walkers fill the lane for Plague Sunday'));
+  assert.equal((await loadPage(new URL('/layouts/front', 'http://x'), opts)).status, 'not-found');
+});
+
 test('April issue: every section loads, own name, live weather text', async () => {
   const april = Object.values(parseFile(files['@2026-04-02/paper.md']!).meta.sections as Record<string, string>);
   for (const s of april) {
