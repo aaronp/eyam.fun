@@ -102,7 +102,7 @@ export function renderPage(page: LoadedPage, opts: { edit?: boolean } = {}): str
     const ids = slots[k++]!;
     return `<news-box name="${esc(n.name)}"${style}${ids.length ? '' : ' empty'}>${ids.map(panel).join('')}</news-box>`;
   };
-  const note = opts.edit && page.layoutSkipped ? notice(`Layout ${page.layout ?? ''}: ${page.layoutSkipped} lines skipped`) : '';
+  const note = opts.edit && page.layoutSkipped ? notice(`Layout ${page.layout ?? ''}: ${page.layoutSkipped} ${page.layoutSkipped === 1 ? 'line' : 'lines'} skipped`) : '';
   return `<news-page name="${esc(page.title)}" layout="${esc(page.layout ?? '')}">${note}${node(tree, true)}</news-page>`;
 }
 

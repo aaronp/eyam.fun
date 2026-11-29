@@ -165,4 +165,5 @@ test('layout tree: missing layout falls back to the grid with a notice; skipped 
   const p = page([blk('story', {})], { tree, layout: 'f', layoutSkipped: 2 });
   assert.ok(!renderPage(p).includes('skipped'));
   assert.ok(renderPage(p, { edit: true }).includes('Layout f: 2 lines skipped'));
+  assert.ok(renderPage(page([blk('story', {})], { tree, layout: 'f', layoutSkipped: 1 }), { edit: true }).includes('Layout f: 1 line skipped'));
 });
