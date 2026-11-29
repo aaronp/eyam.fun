@@ -3,7 +3,7 @@ import { readDoc } from '../doc.ts';
 import { parseFile } from '../parse.ts';
 import { contentCandidates } from '../routes.ts';
 import { pagePathToFile } from './fields.ts';
-import { filterRows, pageRows, storiesOf, withStoryId, type PageRow } from './links.ts';
+import { filterRows, pageRows, sitePathOf, storiesOf, withStoryId, type PageRow } from './links.ts';
 import { newPageText } from './model.ts';
 import { api, contentSource, currentPage, el, errorMessage, session } from './mode.ts';
 
@@ -15,7 +15,7 @@ export async function newPage(): Promise<string | null> {
   if (input === null) return null;
   const file = pagePathToFile(input);
   if (!file) throw new Error('Not a valid page path');
-  const site = `/${file.slice(0, -'.md'.length)}`;
+  const site = sitePathOf(file); // the same path dirty() counts links by (a/index.md is /a)
   const src = session().source({ url: () => '#', get: async () => null }); // untagged reads go to the session
   for (const c of contentCandidates(site, {})) if ((await src.get(c)) !== null) return site;
   if (!(await api().me(file)).canCreate) throw new Error(`You may not create pages at ${site}`);

@@ -117,6 +117,15 @@ test('a New page stub linked by a teaser or body link saves', async () => {
   assert.deepEqual(s.dirty(), ['a.md', 'new.md']);
 });
 
+test('a folder-index stub is kept while another file links its site path', async () => {
+  const { api } = fakeApi({ 'a.md': TEXT });
+  const s = new EditSession(api);
+  const d = await s.doc('a.md');
+  s.create('x/index.md', newPageText('X'));
+  s.update('a.md', setDisplay(d, 0, 'continued', '/x')); // newPage() returns sitePathOf('x/index.md')
+  assert.deepEqual(s.dirty(), ['a.md', 'x/index.md']);
+});
+
 test('an untouched new page is saved only while a block continues on it', async () => {
   const { api } = fakeApi({ 'a.md': TEXT });
   const s = new EditSession(api);
