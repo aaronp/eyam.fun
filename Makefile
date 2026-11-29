@@ -4,9 +4,9 @@ VISIBILITY ?= public
 
 .PHONY: dev clone
 
-# Vite dev server with live reload for public/ and src/, at http://localhost:$(PORT)
+# Vite dev server with live reload for public/ and src/; opens the dev start page, http://localhost:$(PORT)/start.html
 dev: node_modules
-	bunx vite --port $(PORT)
+	bunx vite --port $(PORT) --open /start.html
 
 node_modules: package.json
 	bun install

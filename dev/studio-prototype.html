@@ -1,0 +1,312 @@
+<!DOCTYPE html>
+<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Layout designer v5 — throwaway prototype</title>
+<style>
+  * { box-sizing: border-box; }
+  body { margin: 0; font: 13px/1.4 system-ui, sans-serif; background: #e9e7e2; color: #222; display: grid; grid-template-columns: 290px 1fr; min-height: 100vh; }
+  aside { background: #fafafa; border-right: 1px solid #ccc; padding: 12px; overflow: auto; height: 100vh; position: sticky; top: 0; }
+  aside h3, .ed h3 { margin: 14px 0 6px; font-size: 12px; text-transform: uppercase; letter-spacing: .05em; color: #666; }
+  button, select, input { font: inherit; padding: 3px 7px; margin: 2px 2px 2px 0; }
+  .seg button.on, .tabs button.on { background: #222; color: #fff; }
+  .tabs button { font-weight: 600; padding: 5px 12px; }
+  .gal { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .th { border: 2px solid #ccc; border-radius: 4px; cursor: pointer; background: #fff; overflow: hidden; }
+  .th.on { border-color: #3858a8; }
+  .th .mini { width: 124px; height: 93px; overflow: hidden; pointer-events: none; }
+  .th .mini > .page { width: 800px; height: 600px; min-height: 600px; transform: scale(.155); transform-origin: 0 0; padding: 10px; }
+  .th .mini .leaf { background: #dfe7fb; border: 4px solid #6a8fd8; }
+  .th .mini .tag { display: none; }
+  .th div.nm { font-size: 11px; padding: 2px 5px; border-top: 1px solid #eee; }
+  .crumb a { color: #3858a8; cursor: pointer; text-decoration: underline; }
+  pre { background: #f0f0f0; padding: 8px; font-size: 11px; border-radius: 4px; overflow: auto; }
+  main { display: flex; flex-direction: column; height: 100vh; overflow: hidden; }
+  .bar { padding: 10px 20px 0; }
+  .pane { overflow: auto; padding: 4px 20px 16px; min-height: 0; }
+  #lp { overflow: hidden; }
+  #lp { flex: 0 0 var(--lh, 60%); }
+  #cp { flex: 1 1 0; }
+  .solo #lp, .solo #cp { flex: 1 1 0; }
+  .splitter { flex: 0 0 8px; cursor: row-resize; background: #d5d2cb; border-block: 1px solid #c4c0b8; position: relative; }
+  .splitter::after { content: ''; position: absolute; left: 50%; top: 2px; width: 40px; height: 2px; margin-left: -20px; border-block: 1px solid #888; }
+  .splitter:hover, .splitter.drag { background: #6a8fd8; }
+  .hide { display: none !important; }
+  .bar { margin-bottom: 8px; display: flex; gap: 14px; align-items: center; flex-wrap: wrap; }
+  .w { font: 12px ui-monospace, monospace; color: #555; }
+
+  /* the preview container: drag its bottom-right corner to resize; layout reacts to ITS width, not the window's */
+  .frame { background: #fff; box-shadow: 0 1px 6px rgba(0,0,0,.15); width: 100%; max-width: 100%; min-width: 300px; height: 100%;
+    resize: horizontal; overflow: auto; container-type: inline-size; display: flex; flex-direction: column; }
+  .frame > .page { flex: 1 0 auto; }
+
+  /* the layout tree, as nested flexboxes */
+  .page { display: flex; flex-direction: column; gap: 10px; padding: 14px; }
+  .n { display: flex; gap: 10px; min-width: 0; position: relative; }
+  .c-rows { flex-direction: column; }
+  .c-cols { flex-direction: row; }
+  .leaf { display: block; padding: 8px; }
+  .build .leaf { cursor: pointer; border: 1.5px dashed #6a8fd8; border-radius: 3px; }
+  .build .leaf.wire, .build .leaf.empty { min-height: 44px; }
+  .leaf { overflow-wrap: anywhere; }
+  .build .leaf.wire { background: #eef3ff; }
+  .build .leaf.empty { display: flex; align-items: center; justify-content: center; color: #889; background: #f7f8fb; }
+  .build .leaf.full { border-color: #d6dbe8; }
+  .build .n.sel { outline: 3px solid #f0a020; outline-offset: 2px; }
+  .tag { position: absolute; right: 4px; top: 3px; font: 10px system-ui; color: #567; background: rgba(255,255,255,.85); padding: 0 4px; border-radius: 2px; z-index: 1; }
+  .preview .leaf.empty, .preview .tag { display: none; }
+
+  /* narrow container: every side-by-side split stacks, in tree order */
+  @container (max-width: 600px) {
+    .c-cols { flex-direction: column; }
+    .n { flex: 0 0 auto !important; }
+    .pic { width: 120px !important; height: 120px !important; }
+  }
+
+  /* content pieces */
+  .kick { font: 600 10px system-ui; text-transform: uppercase; letter-spacing: .08em; color: #a33; }
+  h1, h2 { margin: 2px 0 6px; line-height: 1.1; }
+  .leaf p { margin: 0 0 6px; text-align: justify; hyphens: auto; }
+  .pic { float: left; width: 200px; height: 200px; margin: 0 14px 6px 0; border-radius: 50%; shape-outside: circle(50%); background: radial-gradient(circle at 35% 35%, #f6d28a, #c97b2a 60%, #6b3a12); }
+  .more { font: 600 11px system-ui; color: #3858a8; }
+  .src { font: 11px system-ui; border-top: 3px solid #222; padding-top: 4px; }
+  .src table { width: 100%; border-collapse: collapse; } .src td { border-bottom: 1px solid #ddd; padding: 2px 0; }
+  .mast { text-align: center; border-bottom: 3px double #222; padding-bottom: 4px; }
+  .mast h1 { font-size: 40px; margin: 0; }
+  .mast div { font: 11px system-ui; color: #555; }
+
+  /* styles only apply in Preview: same layout, same content, different look */
+  .st-broadsheet { font-family: Georgia, 'Times New Roman', serif; }
+  .st-broadsheet .c-cols > .n + .n { border-left: 1px solid #ccc; padding-left: 10px; }
+  .st-tabloid { font-family: 'Arial Black', Impact, sans-serif; }
+  .st-tabloid h1, .st-tabloid h2 { text-transform: uppercase; }
+  .st-tabloid .mast { background: #d11; color: #fff; border: 0; padding: 6px; }
+  .st-tabloid .mast div { color: #fdd; }
+  .st-tabloid p { font-family: Arial, sans-serif; }
+  .st-plain { font-family: system-ui, sans-serif; }
+  .st-plain .c-cols { flex-direction: column; }
+  .st-plain .n { flex: 0 0 auto !important; }
+
+  /* content editor */
+  .ed { background: #fff; box-shadow: 0 1px 6px rgba(0,0,0,.15); padding: 12px 16px; max-width: 1000px; }
+  .ed h3 { margin-top: 0; }
+  .ed .row { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; margin: 4px 0; }
+  .ed input.f { width: 100%; font: 600 15px Georgia, serif; padding: 5px 8px; }
+  .ed input.k { width: 220px; font-size: 12px; }
+  .rte { border: 1px solid #bbb; border-radius: 4px; padding: 8px 10px; min-height: 140px; max-height: 360px; overflow: auto; font: 14px/1.5 Georgia, serif; }
+  .rte:focus { outline: 2px solid #6a8fd8; }
+  .rte p { margin: 0 0 8px; }
+  .muted { color: #777; }
+</style></head>
+<body>
+<aside id="side"></aside>
+<main>
+  <div class="bar" id="bar"></div>
+  <div class="pane" id="lp"><div class="frame" id="frame"></div></div>
+  <div class="splitter" id="split" title="Drag to resize layout vs content"></div>
+  <div class="pane" id="cp"><div class="ed" id="ed"></div></div>
+</main>
+<script>
+// ponytail: throwaway spike — in-memory only, no persistence; contenteditable stands in for the app's Milkdown editor
+let uid = 0;
+const g = (v = 1) => ({ kind: 'grow', v }), fx = (v) => ({ kind: 'fixed', v }), fit = { kind: 'fit', v: 0 };
+const L = (name, size = g()) => ({ id: ++uid, name, size: { ...size } });
+const B = (dir, kids, size = g()) => ({ id: ++uid, dir, kids, size: { ...size } });
+
+const layouts = {
+  front: B('rows', [L('masthead', fx(90)), L('hero', g(2)),
+    B('cols', [L('main', g(2)), B('rows', [L('side-a'), L('side-b', fit)]), L('rail', fx(200))], g(3))]),
+  section: B('rows', [L('masthead', fx(90)), B('cols', [L('lead', g(2)), B('rows', [L('a'), L('b'), L('c')])])]),
+  simple: B('rows', [L('masthead', fx(90)), L('hero', fit), L('body')]),
+};
+
+const LOREM = 'Over four hundred villagers followed the route from the church to Mompesson’s Well, pausing at the boundary stones where coins were once left in vinegar. Organisers said it was the largest turnout since the walk began, helped by fair weather and a new shuttle from Grindleford station. The vicar thanked volunteers who marshalled the lanes and the school choir who sang at the Delph.';
+const paras = (n) => Array.from({ length: n }, () => `<p>${LOREM}</p>`).join('');
+const S = {
+  tab: 'build', view: 'all', panes: { layout: true, content: true }, cur: 'front', sel: null, style: 'broadsheet',
+  fills: {
+    masthead: { kind: 'mast' },
+    hero: { kind: 'hero', kicker: 'Village life', headline: 'Plague Sunday walk draws record crowd', body: paras(3) },
+    main: { kind: 'story', kicker: 'News', headline: 'Parish council backs new bus shelter', body: paras(2) },
+    rail: { kind: 'weather' },
+  },
+};
+
+const KINDS = { story: 'Story', hero: 'Hero (image + wrap)', teaser: 'Teaser → page', mast: 'Masthead', weather: 'weather:today.md', sport: 'sport:results.md' };
+const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const flex = (s) => s.kind === 'grow' ? `flex:${s.v} 1 0` : s.kind === 'fixed' ? `flex:0 0 ${s.v}px` : 'flex:0 0 auto';
+const sizeTxt = (s) => s.kind === 'grow' ? `grow ${s.v}` : s.kind === 'fixed' ? `fixed ${s.v}px` : 'fit content';
+
+function walk(n, fn, parent = null) { fn(n, parent); n.kids?.forEach((k) => walk(k, fn, n)); }
+function find(id, root = layouts[S.cur]) { let r = null; walk(root, (n, p) => { if (n.id === id) r = { node: n, parent: p }; }); return r; }
+function path(id) { const out = []; let f = find(id); while (f) { out.unshift(f.node); f = f.parent && find(f.parent.id); } return out; }
+function names() { const s = new Set(); walk(layouts[S.cur], (n) => n.name && s.add(n.name)); return s; }
+function freshName() { const s = names(); let i = 1; while (s.has('box' + i)) i++; return 'box' + i; }
+function replace(node, parent, next) { if (parent) parent.kids[parent.kids.indexOf(node)] = next; else layouts[S.cur] = next; }
+function split(dir) {
+  const f = find(S.sel); if (!f) return;
+  const { node, parent } = f, add = L(freshName());
+  if (node.dir === dir) node.kids.push(add);
+  else if (parent?.dir === dir) parent.kids.splice(parent.kids.indexOf(node) + 1, 0, add);
+  else { const wrap = B(dir, [node, add], node.size); node.size = g(); replace(node, parent, wrap); }
+  S.sel = add.id; draw();
+}
+function remove() {
+  const f = find(S.sel); if (!f?.parent) return;
+  const p = f.parent; p.kids.splice(p.kids.indexOf(f.node), 1);
+  if (p.kids.length === 1) { const only = p.kids[0]; only.size = p.size; replace(p, find(p.id)?.parent ?? null, only); }
+  S.sel = null; draw();
+}
+
+// ---- content rendering
+function content(c) {
+  switch (c.kind) {
+    case 'mast': return `<div class="mast"><h1>The Eyam Courier</h1><div>Saturday, November 28, 2026 · Vol. I · No. 12</div></div>`;
+    case 'hero': return `<div class="kick">${esc(c.kicker)}</div><h1 style="font-size:34px">${esc(c.headline)}</h1><div class="pic"></div>${c.body ?? ''}`;
+    case 'story': return `<div class="kick">${esc(c.kicker)}</div><h2>${esc(c.headline)}</h2>${c.body ?? ''}`;
+    case 'teaser': return `<h2 style="font-size:17px">${esc(c.headline || 'Eyam FC through to cup semi-final')}</h2><p>${esc(c.summary || 'A late header settled a tense tie at Hathersage.')}</p><div class="more">More on page 4 →</div>`;
+    case 'weather': return `<div class="src"><b>Weather</b><table><tr><td>Today</td><td>12° fair and mild</td></tr><tr><td>Sun</td><td>9° showers</td></tr><tr><td>Mon</td><td>7° bright spells</td></tr></table></div>`;
+    case 'sport': return `<div class="src"><b>Results</b><table><tr><td>Eyam FC</td><td>2–1</td><td>Hathersage</td></tr><tr><td>Tideswell</td><td>0–0</td><td>Bakewell</td></tr><tr><td>Hope</td><td>3–2</td><td>Bradwell</td></tr></table></div>`;
+  }
+  return '';
+}
+
+// view: 'wire' = boxes only · 'sel' = only the selected box shows content · 'all' = every box's content
+function node(n, view) {
+  const sel = n.id === S.sel ? ' sel' : '';
+  if (n.kids) return `<div class="n c-${n.dir}${sel}" style="${flex(n.size)}">${n.kids.map((k) => node(k, view)).join('')}</div>`;
+  const c = S.fills[n.name], show = view === 'all' || (view === 'sel' && n.id === S.sel);
+  const cls = !show ? ' wire' : c ? ' full' : ' empty';
+  const body = !show ? '' : c ? content(c) : `+ fill “${esc(n.name)}”`;
+  return `<div class="n leaf${cls}${sel}" data-id="${n.id}" style="${flex(n.size)}"><span class="tag">${esc(n.name)} · ${sizeTxt(n.size)}${!show && c ? ' · ' + KINDS[c.kind] : ''}</span>${body}</div>`;
+}
+const page = (root, view) => `<div class="page n c-${root.kids ? root.dir : 'rows'}">${root.kids ? root.kids.map((k) => node(k, view)).join('') : node(root, view)}</div>`;
+function treeText(n, d = 0, top = true) {
+  const head = `${'  '.repeat(d)}${top ? 'page' : n.name ?? 'group'}${n.dir ? ' ' + n.dir : ''}${top ? '' : ' ' + sizeTxt(n.size)}`;
+  return [head, ...(n.kids ?? []).map((k) => treeText(k, d + 1, false))].join('\n');
+}
+function pageText() {
+  const bl = [];
+  walk(layouts[S.cur], (n) => {
+    const c = !n.kids && S.fills[n.name]; if (!c) return;
+    const type = c.kind === 'weather' || c.kind === 'sport' ? `include\nsrc: ${KINDS[c.kind]}` : c.kind === 'teaser' ? 'teaser\nsrc: /sport/cup' : 'story';
+    bl.push(`--- ${type}\nslot: ${n.name}${c.headline ? `\nheadline: ${c.headline}` : ''}\n---${c.body ? '\n…' : ''}`);
+  });
+  return `---\nlayout: ${S.cur}\nstyle: ${S.style}\n---\n\n${bl.join('\n\n')}`;
+}
+
+// ---- drawing (split so typing in the editor only redraws the frame, keeping the caret)
+const $ = (id) => document.getElementById(id);
+function drawFrame() {
+  const build = S.tab === 'build';
+  $('frame').className = `frame ${build ? 'build' : 'preview st-' + S.style}`;
+  $('frame').innerHTML = page(layouts[S.cur], build ? S.view : 'all');
+}
+function drawBar() {
+  const seg = (k, opts) => `<span class="seg">${opts.map(([v, l]) => `<button data-${k}="${v}" class="${S[k] === v ? 'on' : ''}">${l}</button>`).join('')}</span>`;
+  $('bar').innerHTML = `<span class="tabs">${seg('tab', [['build', 'Build'], ['preview', 'Preview']])}</span>
+    ${S.tab === 'build' ? `<span class="seg">Panes <button data-pane="layout" class="${S.panes.layout ? 'on' : ''}">Layout</button><button data-pane="content" class="${S.panes.content ? 'on' : ''}">Content</button></span>` : ''}
+    ${S.tab === 'build' ? `<span>Layout shows ${seg('view', [['wire', 'Wireframe'], ['sel', 'Selected'], ['all', 'All']])}</span>`
+      : `<label>Style <select id="style">${['broadsheet', 'tabloid', 'plain'].map((s) => `<option ${s === S.style ? 'selected' : ''}>${s}</option>`).join('')}</select></label>`}
+    <span>Width <button data-w="375">Phone</button><button data-w="768">Tablet</button><button data-w="1000">Desktop</button><button data-w="fill">Fill pane</button> <span class="w" id="wlabel"></span> <span class="muted">· or drag the corner ◢</span></span>`;
+  $('wlabel').textContent = $('frame').offsetWidth + 'px';
+}
+function drawSide() {
+  const root = layouts[S.cur];
+  const gal = Object.keys(layouts).map((k) => `<div class="th${k === S.cur ? ' on' : ''}" data-pick="${esc(k)}"><div class="mini">${page(layouts[k], 'wire')}</div><div class="nm">${esc(k)}</div></div>`).join('');
+  let h = `<h3 style="margin-top:0">Layouts</h3><div class="gal">${gal}</div>`;
+  if (S.tab === 'preview') { $('side').innerHTML = h + `<h3>The page file</h3><pre>${esc(pageText())}</pre>`; return; }
+  h += `<div style="margin-top:6px"><button data-act="blank">+ Blank</button><button data-act="dup">Duplicate</button></div>
+    <h3>Layout name</h3><input id="lname" value="${esc(S.cur)}">`;
+  const f = S.sel && find(S.sel);
+  if (!f) h += `<h3>Selected box</h3><p class="muted">Click a box in the layout.</p>`;
+  else {
+    const n = f.node, crumbs = path(S.sel).map((p, i) => p.id === S.sel ? `<b>${esc(p.name ?? p.dir)}</b>` : `<a data-sel="${p.id}">${i === 0 ? 'page' : esc(p.name ?? p.dir)}</a>`).join(' › ');
+    h += `<h3>Selected</h3><div class="crumb">${crumbs}</div>
+      ${n.kids ? `<p>A group of ${n.kids.length}, <b>${n.dir === 'rows' ? 'stacked' : 'side by side'}</b>. <button data-act="flip">Flip</button></p>` : `<label>Name <input id="bname" value="${esc(n.name)}" size="12"></label>`}
+      ${f.parent ? `<div><label>Size <select id="skind">${['grow', 'fixed', 'fit'].map((k) => `<option ${n.size.kind === k ? 'selected' : ''}>${k}</option>`).join('')}</select></label>
+        ${n.size.kind !== 'fit' ? `<input id="sval" type="number" min="1" value="${n.size.v}" style="width:70px"> ${n.size.kind === 'fixed' ? 'px' : '× share'}` : ''}</div>` : ''}
+      <div style="margin-top:6px"><button data-act="cols">Split ↔</button><button data-act="rows">Split ↕</button>${f.parent ? `<button data-act="del">Delete</button>` : ''}</div>`;
+  }
+  h += `<h3>layouts/${esc(S.cur)}.md</h3><pre>${esc(treeText(root))}</pre>`;
+  $('side').innerHTML = h;
+}
+function drawEditor() {
+  const ed = $('ed');
+  if (S.tab !== 'build') { ed.style.display = 'none'; return; }
+  ed.style.display = '';
+  const n = S.sel && find(S.sel)?.node;
+  if (!n || n.kids) { ed.innerHTML = `<h3>Content</h3><p class="muted">Select a box to fill or edit its content.</p>`; return; }
+  const c = S.fills[n.name];
+  let h = `<h3>Content for “${esc(n.name)}”</h3><div class="row">Fill with: ${Object.entries(KINDS).map(([k, l]) => `<button data-kind="${k}" class="${c?.kind === k ? 'on' : ''}" style="${c?.kind === k ? 'background:#222;color:#fff' : ''}">${l}</button>`).join('')}${c ? '<button data-kind="">Empty</button>' : ''}</div>`;
+  if (c && (c.kind === 'story' || c.kind === 'hero')) {
+    h += `<div class="row"><input class="k" data-field="kicker" placeholder="Kicker" value="${esc(c.kicker)}"></div>
+      <div class="row"><input class="f" data-field="headline" placeholder="Headline" value="${esc(c.headline)}"></div>
+      <div class="row"><button data-cmd="bold"><b>B</b></button><button data-cmd="italic"><i>I</i></button>
+        <span class="muted" style="margin-left:10px">Example text:</span><button data-lorem="1">Short</button><button data-lorem="3">Medium</button><button data-lorem="8">Long</button></div>
+      <div class="rte" contenteditable="true" id="rte">${c.body ?? ''}</div>`;
+  } else if (c?.kind === 'teaser') {
+    h += `<div class="row"><input class="f" data-field="headline" placeholder="Headline (from the linked page)" value="${esc(c.headline)}"></div>
+      <div class="row"><input class="f" style="font-weight:400" data-field="summary" placeholder="Summary" value="${esc(c.summary)}"></div>`;
+  } else if (c) h += `<p class="muted">This box shows another file’s content, so there’s nothing to edit here.</p>`;
+  ed.innerHTML = h;
+}
+function drawPanes() {
+  const build = S.tab === 'build', lay = !build || S.panes.layout, con = build && S.panes.content;
+  $('lp').classList.toggle('hide', !lay); $('cp').classList.toggle('hide', !con);
+  $('split').classList.toggle('hide', !(lay && con));
+  document.querySelector('main').classList.toggle('solo', !(lay && con));
+}
+function draw() { drawBar(); drawFrame(); drawSide(); drawEditor(); drawPanes(); }
+
+// ---- events
+document.addEventListener('click', (e) => {
+  const t = e.target.closest('[data-pane],[data-tab],[data-view],[data-w],[data-act],[data-pick],[data-sel],[data-kind],[data-lorem],[data-cmd],[data-id]'); if (!t) return;
+  const a = t.dataset, leaf = S.sel && find(S.sel)?.node;
+  if (a.pane) { S.panes[a.pane] = !S.panes[a.pane]; if (!S.panes.layout && !S.panes.content) S.panes[a.pane === 'layout' ? 'content' : 'layout'] = true; }
+  else if (a.tab) S.tab = a.tab;
+  else if (a.view) S.view = a.view;
+  else if (a.w) { $('frame').style.width = a.w === 'fill' ? '' : a.w + 'px'; return; }
+  else if (a.act === 'blank') { let i = 1; while (layouts['untitled-' + i]) i++; S.cur = 'untitled-' + i; layouts[S.cur] = L('box1'); S.sel = layouts[S.cur].id; }
+  else if (a.act === 'dup') { let i = 2; while (layouts[`${S.cur}-${i}`]) i++; const copy = JSON.parse(JSON.stringify(layouts[S.cur])); walk(copy, (n) => { n.id = ++uid; }); S.cur = `${S.cur}-${i}`; layouts[S.cur] = copy; S.sel = null; }
+  else if (a.act === 'cols' || a.act === 'rows') return split(a.act);
+  else if (a.act === 'del') return remove();
+  else if (a.act === 'flip') { const n = find(S.sel).node; n.dir = n.dir === 'rows' ? 'cols' : 'rows'; }
+  else if (a.pick) { S.cur = a.pick; S.sel = null; }
+  else if (a.sel) S.sel = Number(a.sel);
+  else if ('kind' in a && leaf) {
+    if (!a.kind) delete S.fills[leaf.name];
+    else { const old = S.fills[leaf.name] ?? {}; S.fills[leaf.name] = { ...old, kind: a.kind, headline: old.headline ?? (a.kind === 'story' || a.kind === 'hero' ? 'New headline' : ''), body: old.body ?? (a.kind === 'story' || a.kind === 'hero' ? paras(1) : '') }; }
+  }
+  else if (a.lorem && leaf) S.fills[leaf.name].body = paras(Number(a.lorem));
+  else if (a.cmd) { e.preventDefault(); document.execCommand(a.cmd); syncBody(); return; }
+  else if (a.id && S.tab === 'build') S.sel = Number(a.id);
+  else return;
+  draw();
+});
+function syncBody() { const leaf = find(S.sel)?.node, r = $('rte'); if (leaf && r && S.fills[leaf.name]) { S.fills[leaf.name].body = r.innerHTML; drawFrame(); } }
+document.addEventListener('input', (e) => {
+  const leaf = S.sel && find(S.sel)?.node;
+  if (e.target.id === 'rte') syncBody();
+  else if (e.target.dataset.field && leaf) { S.fills[leaf.name][e.target.dataset.field] = e.target.value; drawFrame(); }
+});
+document.addEventListener('change', (e) => {
+  const id = e.target.id, f = S.sel && find(S.sel);
+  if (id === 'style') S.style = e.target.value;
+  else if (id === 'lname') { const v = e.target.value.trim().replace(/[^\w-]/g, '-'); if (v && !layouts[v]) { layouts[v] = layouts[S.cur]; delete layouts[S.cur]; S.cur = v; } }
+  else if (id === 'bname' && f) { const v = e.target.value.trim(); if (v && !names().has(v)) { if (S.fills[f.node.name]) { S.fills[v] = S.fills[f.node.name]; delete S.fills[f.node.name]; } f.node.name = v; } }
+  else if (id === 'skind' && f) f.node.size = { kind: e.target.value, v: e.target.value === 'fixed' ? 200 : 1 };
+  else if (id === 'sval' && f) f.node.size.v = Math.max(1, Number(e.target.value) || 1);
+  else return;
+  draw();
+});
+new ResizeObserver(([en]) => { const l = $('wlabel'); if (l) l.textContent = Math.round(en.borderBoxSize?.[0]?.inlineSize ?? en.contentRect.width) + 'px'; }).observe($('frame'));
+// drag the splitter: sets the layout pane's height
+$('split').addEventListener('pointerdown', (e) => {
+  const sp = e.currentTarget, main = document.querySelector('main'), lp = $('lp');
+  sp.setPointerCapture(e.pointerId); sp.classList.add('drag');
+  const move = (ev) => { const top = lp.getBoundingClientRect().top, max = main.getBoundingClientRect().bottom - 80; main.style.setProperty('--lh', Math.max(80, Math.min(max, ev.clientY)) - top + 'px'); };
+  const up = () => { sp.classList.remove('drag'); sp.removeEventListener('pointermove', move); sp.removeEventListener('pointerup', up); };
+  sp.addEventListener('pointermove', move); sp.addEventListener('pointerup', up);
+});
+draw();
+</script>
+</body></html>

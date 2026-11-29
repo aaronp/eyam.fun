@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Eyam — dev start</title>
+  <!-- Dev only: not a build input, so it never reaches dist/. `make dev` opens it. -->
+  <style>
+    body { margin: 0; font: 15px/1.5 system-ui, sans-serif; background: #f4f2ee; color: #222; }
+    main { max-width: 960px; margin: 0 auto; padding: 40px 20px; }
+    h1 { margin: 0 0 4px; font: 700 28px Georgia, serif; }
+    p.sub { margin: 0 0 28px; color: #666; }
+    .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 16px; }
+    .cards a { display: block; padding: 20px; background: #fff; border: 1px solid #ddd; border-radius: 8px; color: inherit; text-decoration: none; }
+    .cards a:hover, .cards a:focus-visible { border-color: #333; box-shadow: 0 2px 8px #0002; }
+    .cards h2 { margin: 0 0 6px; font-size: 18px; }
+    .cards p { margin: 0; color: #555; font-size: 14px; }
+    .cards code { font-size: 12px; color: #888; }
+    .styles { margin-top: 28px; color: #555; }
+    .styles a { margin-right: 12px; color: #06c; }
+  </style>
+</head>
+<body>
+<main>
+  <h1>Eyam — dev start</h1>
+  <p class="sub">Your index while building. Only served by <code>make dev</code>.</p>
+  <div class="cards">
+    <a href="/layout-demo">
+      <h2>Layout demo</h2>
+      <p>A page using the <code>front</code> layout file: masthead, hero, body columns and rail.</p>
+      <code>/layout-demo</code>
+    </a>
+    <a href="/playground.html">
+      <h2>Playground</h2>
+      <p>The real reader and editor on in-memory content, signed in as admin. Try the link picker.</p>
+      <code>/playground.html</code>
+    </a>
+    <a href="/dev/studio-prototype.html">
+      <h2>Studio mock-up</h2>
+      <p>The throwaway Layout Studio prototype: build layouts, fill boxes, preview widths.</p>
+      <code>/dev/studio-prototype.html</code>
+    </a>
+  </div>
+  <p class="styles">Front page in each style:
+    <a href="/?style=broadsheet">broadsheet</a><a href="/?style=tabloid">tabloid</a><a href="/?style=gazette">gazette</a><a href="/?style=digital">digital</a><a href="/?style=plain">plain</a>
+  </p>
+</main>
+</body>
+</html>
