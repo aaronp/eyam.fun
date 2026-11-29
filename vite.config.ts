@@ -34,11 +34,19 @@ function devApi(): Plugin {
   };
 }
 
-// The playground's sample pages: every .md under public/content, listed on each load.
+// The playground's sample pages: every .md under public/content; the module is invalidated when one is added or removed.
 function contentList(): Plugin {
   const id = 'virtual:content-list';
   return {
     name: 'content-list',
+    configureServer(server) {
+      const stale = (f: string) => {
+        if (!f.endsWith('.md') || !f.includes(`${sep}public${sep}content${sep}`)) return;
+        const m = server.moduleGraph.getModuleById(`\0${id}`);
+        if (m) server.moduleGraph.invalidateModule(m);
+      };
+      server.watcher.on('add', stale).on('unlink', stale);
+    },
     resolveId: (s) => (s === id ? `\0${id}` : undefined),
     load(s) {
       if (s !== `\0${id}`) return;
