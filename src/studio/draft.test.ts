@@ -6,7 +6,7 @@ import { boxesOf, parseLayout } from '../layout.ts';
 import { parseFile } from '../parse.ts';
 import { memorySource } from '../sources.ts';
 import {
-  draftFiles, emptyDraft, flatten, loadDisk, problems, readDraft, titleFromSlug,
+  draftEdits, draftFiles, emptyDraft, settleBlanks, flatten, loadDisk, problems, readDraft, titleFromSlug,
   type Disk, type Draft, type DraftPage, type LayoutChoice,
 } from './draft.ts';
 
@@ -161,4 +161,28 @@ test('loadDisk reads the paper and the listed layouts', async () => {
   assert.deepEqual(Object.keys(d.layouts), ['front']);
   assert.deepEqual(d.layouts.front, { title: 'Front page', boxes: FRONT_BOXES });
   assert.deepEqual(await loadDisk(memorySource({})), { paper: null, layoutsIndex: null, layouts: {} });
+});
+
+test('draftEdits rebuild paper.md and layouts/index.md from a given base', () => {
+  const d = draft([page('news')], { kind: 'blank', name: 'my-front' });
+  const edits = draftEdits(d);
+  const files = draftFiles(d, disk);
+  assert.deepEqual(Object.keys(edits).sort(), ['layouts/index.md', 'paper.md']);
+  assert.equal(edits['paper.md']!(disk.paper), files['paper.md']);
+  assert.equal(edits['layouts/index.md']!(disk.layoutsIndex), files['layouts/index.md']);
+  const newer = edits['paper.md']!('---\nname: Old\near-left: Sunny\n---\n');
+  assert.match(newer, /ear-left: Sunny/);
+  assert.match(newer, /name: The Eyam Echo/);
+  assert.deepEqual(Object.keys(draftEdits(draft([page("news")]))), ['paper.md']);
+});
+
+test('settleBlanks turns written blank layouts into layout files', () => {
+  const d = draft([page('news', [], { kind: 'blank', name: 'news-grid' })], { kind: 'blank', name: 'my-front' });
+  const s = settleBlanks(d, disk);
+  assert.deepEqual(s.draft.root.layout, { kind: 'file', name: 'my-front' });
+  assert.deepEqual(s.draft.root.kids[0]!.layout, { kind: 'file', name: 'news-grid' });
+  assert.deepEqual(s.disk.layouts['my-front'], { title: 'My Front', boxes: ['main'] });
+  assert.deepEqual(s.disk.layouts.front, disk.layouts.front);
+  assert.deepEqual(problems(s.draft, s.disk), []);
+  assert.deepEqual(d.root.layout, { kind: 'blank', name: 'my-front' }); // input untouched
 });

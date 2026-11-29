@@ -18,7 +18,8 @@ try {
 try {
   const disk = await loadDisk(createSource('local:/content'));
   const save = (d: Draft) => { try { sessionStorage.setItem(KEY, JSON.stringify(d)); } catch { /* full: kept in memory only */ } };
-  startWizard({ root, disk, token, save, draft: readDraft(sessionStorage.getItem(KEY), disk) });
+  const reset = () => { sessionStorage.removeItem(KEY); location.reload(); };
+  startWizard({ root, disk, token, save, reset, draft: readDraft(sessionStorage.getItem(KEY), disk) });
 } catch (e) {
   console.error(e);
   root.textContent = `The Studio could not start: ${e instanceof Error ? e.message : String(e)}`;

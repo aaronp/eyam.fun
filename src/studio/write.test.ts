@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { ApiError, type Api, type SaveFile } from '../edit/api.ts';
-import { doWrite, gitRm, planWrite } from './write.ts';
+import { doWrite, gitRm, planWrite, writeError } from './write.ts';
 
 function fakeApi(stored: string[], o: { fileError?: ApiError; saveError?: ApiError } = {}) {
   const saves: SaveFile[][] = [];
@@ -60,4 +60,30 @@ test('doWrite passes a 409 through', async () => {
   const err = new ApiError(409, { error: 'changed since you opened it', path: 'index.md' });
   const { api } = fakeApi(STORED, { saveError: err });
   await assert.rejects(doWrite(await planWrite(FILES, api), api), (e) => e === err);
+});
+
+test('edited files are rebuilt from the text read with their sha', async () => {
+  const plan = await planWrite(FILES, fakeApi(STORED).api, { 'paper.md': (base) => `${base} + menu`, 'layouts/index.md': (base) => `${base} + x` });
+  assert.equal(plan.files.find((f) => f.path === 'paper.md')!.text, 'old paper.md + menu');
+  assert.equal(plan.files.find((f) => f.path === 'index.md')!.text, 'i');
+});
+
+test('an edit of a file that does not exist starts from null', async () => {
+  const plan = await planWrite({ 'paper.md': 'p' }, fakeApi([]).api, { 'paper.md': (base) => `from ${base}` });
+  assert.equal(plan.files[0]!.text, 'from null');
+});
+
+test('a leftover x.md that would hide a new x/index.md is flagged', async () => {
+  const plan = await planWrite({ 'committee/index.md': 'c', 'index.md': 'i' }, fakeApi(['index.md', 'committee.md', 'news.md']).api);
+  assert.deepEqual(plan.hides, ['committee.md']);
+  assert.deepEqual(plan.leftover, ['committee.md', 'news.md']);
+});
+
+test('writeError names the file and the right', () => {
+  assert.equal(writeError(new ApiError(403, { error: 'edit not allowed', path: 'news/index.md', need: 'edit' })),
+    'edit not allowed: news/index.md (needs edit rights)');
+  assert.equal(writeError(new ApiError(409, { error: 'changed since you opened it', path: 'paper.md' })),
+    'paper.md changed meanwhile. Write again to replace it.');
+  assert.equal(writeError(new ApiError(401, { error: 'bad token' })), 'Signed out: sign in again.');
+  assert.equal(writeError(new Error('boom')), 'boom');
 });

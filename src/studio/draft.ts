@@ -97,26 +97,42 @@ function pageText(p: FlatPage, d: Draft, disk: Disk): string {
   return `---\ntitle: ${p.title}\nlayout: ${p.layout.name}\n---\n\n` + blocks.map(serialiseBlock).join('');
 }
 
+const blanksOf = (pages: FlatPage[]) => [...new Set(pages.filter((p) => p.layout.kind === 'blank').map((p) => p.layout.name))];
+
+/**
+ * The files the draft edits rather than generates: each rebuilt from a given current text (null = none yet), so
+ * Write can apply them to the very text it read the sha of.
+ */
+export function draftEdits(d: Draft): Record<string, (base: string | null) => string> {
+  const pages = flatten(d);
+  const edits: Record<string, (base: string | null) => string> = {
+    'paper.md': (base) => {
+      let paper = base ?? '---\n---\n';
+      for (const [k, v] of [['name', d.paper.name], ['motto', d.paper.motto], ['style', d.paper.style]] as const) paper = setHeadKey(paper, k, v);
+      return setHeadMap(paper, 'sections', pages.filter((p) => p.depth < 2).map((p) => [p.title, p.site]));
+    },
+  };
+  const blanks = blanksOf(pages);
+  if (blanks.length) {
+    edits['layouts/index.md'] = (base) => {
+      const b = base ?? '---\ntitle: Layouts\n---\n';
+      const entries = getHeadMap(b, 'layouts');
+      for (const n of blanks) if (!entries.some(([k]) => k === n)) entries.push([n, titleFromSlug(n)]);
+      return setHeadMap(b, 'layouts', entries);
+    };
+  }
+  return edits;
+}
+
 /** Every file the draft writes, path → text, sorted by path. */
 export function draftFiles(d: Draft, disk: Disk): Record<string, string> {
   const pages = flatten(d);
   const files: Record<string, string> = {};
   for (const p of pages) files[p.file] = pageText(p, d, disk);
-
-  let paper = disk.paper ?? '---\n---\n';
-  for (const [k, v] of [['name', d.paper.name], ['motto', d.paper.motto], ['style', d.paper.style]] as const) paper = setHeadKey(paper, k, v);
-  files['paper.md'] = setHeadMap(paper, 'sections', pages.filter((p) => p.depth < 2).map((p) => [p.title, p.site]));
-
-  const blanks = [...new Set(pages.filter((p) => p.layout.kind === 'blank').map((p) => p.layout.name))];
-  if (blanks.length) {
-    const base = disk.layoutsIndex ?? '---\ntitle: Layouts\n---\n';
-    const entries = getHeadMap(base, 'layouts');
-    for (const n of blanks) {
-      files[`layouts/${n}.md`] = `---\ntitle: ${titleFromSlug(n)}\n---\npage rows\n  main\n`;
-      if (!entries.some(([k]) => k === n)) entries.push([n, titleFromSlug(n)]);
-    }
-    files['layouts/index.md'] = setHeadMap(base, 'layouts', entries);
-  }
+  for (const n of blanksOf(pages)) files[`layouts/${n}.md`] = `---\ntitle: ${titleFromSlug(n)}\n---\npage rows\n  main\n`;
+  const edits = draftEdits(d);
+  files['paper.md'] = edits['paper.md']!(disk.paper);
+  if (edits['layouts/index.md']) files['layouts/index.md'] = edits['layouts/index.md'](disk.layoutsIndex);
   return Object.fromEntries(Object.entries(files).sort(([a], [b]) => (a < b ? -1 : 1)));
 }
 
@@ -166,4 +182,15 @@ export async function loadDisk(src: ContentSource): Promise<Disk> {
     if (root) layouts[n] = { title: str(parseFile(text!).meta.title) || title, boxes: boxesOf(root).map((b) => b.name) };
   }));
   return { paper, layoutsIndex, layouts: Object.fromEntries(names.filter(([n]) => layouts[n]).map(([n]) => [n, layouts[n]!])) };
+}
+
+/** After a Write: blank layouts now exist as files, so the draft refers to them as such and the disk knows them. */
+export function settleBlanks(d: Draft, disk: Disk): { draft: Draft; disk: Disk } {
+  const layouts = { ...disk.layouts };
+  const walk = (n: DraftPage): DraftPage => {
+    const l = n.layout;
+    if (l.kind === 'blank') layouts[l.name] = { title: titleFromSlug(l.name), boxes: ['main'] };
+    return { ...n, layout: l.kind === 'blank' ? { kind: 'file', name: l.name } : l, kids: n.kids.map(walk) };
+  };
+  return { draft: { ...d, root: walk(d.root) }, disk: { ...disk, layouts } };
 }
