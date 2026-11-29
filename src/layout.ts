@@ -75,7 +75,7 @@ export function parseLayout(fileText: string): ParsedLayout {
     if (!text || text.startsWith('#')) continue;
     const indent = line.length - line.trimStart().length;
     if (indent <= badIndent) badIndent = -1;
-    const ok: boolean = badIndent < 0 && indent % 2 === 0 && indent / 2 <= stack.length && (indent > 0 || !root);
+    const ok: boolean = badIndent < 0 && indent % 2 === 0 && indent / 2 <= stack.length && (indent > 0 ? !!stack[indent / 2 - 1]?.dir : !root);
     const node: LayoutNode | null = ok ? parseLine(text) : null;
     if (!node) {
       if (badIndent < 0) badIndent = indent;

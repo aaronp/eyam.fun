@@ -100,6 +100,13 @@ test('parseLayout: no valid root', () => {
   assert.equal(parseLayout('  indented first\n').root, null);
 });
 
+test('parseLayout: lines under a box are skipped with their subtree', () => {
+  const { root, skipped } = parseLayout('page rows\n  a\n    under-box\n      deeper\n  b\n');
+  assert.deepEqual(root?.kids.map((k) => k.name), ['a', 'b']);
+  assert.equal(root!.kids[0]!.kids.length, 0);
+  assert.equal(skipped, 2);
+});
+
 test('parseLayout: a single box is a valid layout', () => {
   assert.deepEqual(parseLayout('page\n').root, { name: 'page', size: { kind: 'grow', n: 1 }, kids: [] });
 });
