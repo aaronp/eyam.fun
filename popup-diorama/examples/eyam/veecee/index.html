@@ -1,0 +1,33 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>The VeeCee — Eyam</title>
+  <script type="importmap">
+  { "imports": {
+      "@pritzlaff/nano-core": "https://aaronp.github.io/nano/shared/nano-core.js",
+      "typebox": "https://aaronp.github.io/nano/shared/typebox.js"
+  } }
+  </script>
+  <script type="module" src="/site-nav.js"></script>
+  <script type="module" src="/nano-host.js"></script>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Press+Start+2P&amp;family=VT323&amp;display=swap">
+  <style>
+    :root { color-scheme: dark; }
+    body { margin: 0; background: #1f2a25; color: #f3ead7; font-family: system-ui, sans-serif; line-height: 1.6; }
+    a { color: #e8b04a; }
+    main { max-width: 1120px; margin: 0 auto; padding: 48px 24px; }
+    h1 { font-family: Georgia, serif; }
+  </style>
+</head>
+<body>
+  <site-nav></site-nav>
+  <main>
+    <p><a href="../#/church-street/veecee">← Back to the pop-up book</a></p>
+    <h1>The VeeCee</h1>
+    <p>Eyam Village Club — bar and lounge upstairs at the Mechanics' Institute.</p>
+    <nano-host src="https://aaronp.github.io/last-orders/nano.json" pod="game" attrs='{"pub":"veecee"}'>Loading the game…</nano-host>
+  </main>
+</body>
+</html>

@@ -1,0 +1,41 @@
+{
+  "name": "popup-diorama",
+  "version": "0.1.0",
+  "description": "A portable <popup-book> web component: pop-up book dioramas with page turns, portals into nested scenes, simple text and navigation.",
+  "main": "./dist/popup-diorama.js",
+  "scripts": {
+    "dev": "vite examples/eyam",
+    "build": "vite build && tsc -p tsconfig.build.json && node scripts/emit-schema.ts",
+    "build:example": "vite build --config vite.example.config.ts",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit"
+  },
+  "license": "MIT",
+  "dependencies": {
+    "@sinclair/typebox": "^0.34.52"
+  },
+  "devDependencies": {
+    "happy-dom": "^21.0.4",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.3",
+    "vitest": "^5.1.2"
+  },
+  "type": "module",
+  "module": "./dist/popup-diorama.js",
+  "types": "./dist/types/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/types/index.d.ts",
+      "import": "./dist/popup-diorama.js"
+    },
+    "./schema": {
+      "types": "./dist/types/schema.d.ts",
+      "import": "./dist/popup-diorama.js"
+    },
+    "./popup-book.schema.json": "./dist/popup-book.schema.json"
+  },
+  "files": [
+    "dist",
+    "README.md"
+  ]
+}
