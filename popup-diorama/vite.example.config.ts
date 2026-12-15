@@ -8,6 +8,6 @@ export default defineConfig({
   build: {
     outDir: '../../dist-example',
     emptyOutDir: true,
-    rollupOptions: { input: ['index.html', 'veecee/index.html', 'miners/index.html'].map((f) => `examples/eyam/${f}`) },
+    rollupOptions: { input: ['index.html', 'veecee/index.html', 'miners/index.html', 'pump-track/index.html'].map((f) => `examples/eyam/${f}`) },
   },
 });

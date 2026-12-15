@@ -257,7 +257,7 @@ export const eyam = {
       body: [
         { type: 'paragraph', text: 'Eyam Sports Association looks after the village\'s sports facilities: a cricket field and pavilion, a football pitch, a children\'s play area, a multi-use games area and a cycling pump track.' },
         { type: 'paragraph', text: 'The pump track took more than five years of meetings and fundraising, and was professionally designed and built by JB Extreme.' },
-        { type: 'links', items: [sources.sportsAssociation, sources.sportsField, sources.pumpTrack] },
+        { type: 'links', items: [{ label: 'Pump track game', href: './pump-track/' }, sources.sportsAssociation, sources.sportsField, sources.pumpTrack] },
       ],
     },
 
@@ -495,7 +495,7 @@ export const eyam = {
         { type: 'paragraph', text: 'A pump track is a loop of rollers and banked corners that a rider can get round by pumping the bike up and down, without pedalling.' },
         { type: 'paragraph', text: 'Eyam\'s track is run by a not-for-profit group that raises money through grants and biking events to build and maintain it. It took more than five years of meetings and fundraising, and was designed and built by JB Extreme.' },
         { type: 'paragraph', text: 'Track rules and opening: [RULES AND TIMES]' },
-        { type: 'links', items: [sources.pumpTrack, sources.sportsAssociation] },
+        { type: 'links', items: [{ label: 'Pump track game', href: './pump-track/' }, sources.pumpTrack, sources.sportsAssociation] },
       ],
     },
     'eyam-hall': {

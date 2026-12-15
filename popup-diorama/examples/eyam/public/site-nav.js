@@ -12,6 +12,7 @@ const LINKS = [
   ['The Miners Arms', '#/village/miners-arms'],
   ['Miners game', 'miners/'],
   ['VeeCee game', 'veecee/'],
+  ['Pump track game', 'pump-track/'],
   ['Read as text', '#text'],
 ];
 
