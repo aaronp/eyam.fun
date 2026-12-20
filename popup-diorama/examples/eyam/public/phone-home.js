@@ -29,7 +29,7 @@ const STYLE = `
 .dots { display: flex; justify-content: center; gap: 8px; padding: 8px; flex: none; }
 .dots button { width: 8px; height: 8px; padding: 0; border: 0; border-radius: 50%; background: #f3ead766; cursor: pointer; }
 .dots button[aria-current] { background: #f3ead7; }
-.dock { display: grid; grid-template-columns: repeat(4, 1fr); margin: 0 12px 14px; padding: 12px 6px; min-height: 76px; border-radius: 30px; background: #f3ead722; backdrop-filter: blur(12px); flex: none; }
+.dock { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); /* one row, even with an extra icon held over it */ margin: 0 12px 14px; padding: 12px 6px; min-height: 76px; border-radius: 30px; background: #f3ead722; backdrop-filter: blur(12px); flex: none; }
 .dock .label { display: none; }
 .icon { display: flex; flex-direction: column; align-items: center; justify-content: start; gap: 5px; min-width: 0; color: inherit; text-decoration: none; background: none; border: 0; padding: 0; font: inherit; cursor: pointer; -webkit-touch-callout: none; user-select: none; -webkit-user-select: none; touch-action: pan-x; }
 .icon:focus-visible { outline: none; }
@@ -46,6 +46,16 @@ const STYLE = `
 .app { position: absolute; inset: 0; z-index: 10; background: #1f2a25; }
 .app iframe { width: 100%; height: 100%; border: 0; display: block; }
 .home { position: absolute; left: 50%; bottom: 0; translate: -50% 0; width: 160px; height: 26px; border: 0; background: none; cursor: pointer; touch-action: none; }
+.editing .icon { touch-action: none; }
+.editing .tile { animation: jiggle .28s ease-in-out infinite alternate; }
+.editing .icon:nth-child(2n) .tile { animation-delay: -.14s; animation-direction: alternate-reverse; }
+@keyframes jiggle { from { rotate: -2deg; } to { rotate: 2deg; } }
+@media (prefers-reduced-motion: reduce) { .editing .tile { animation: none; outline: 2px solid #e8b04a; outline-offset: 2px; } }
+.icon.held { opacity: .25; }
+.icon.target .tile { outline: 3px solid #e8b04a; outline-offset: 3px; scale: 1.08; }
+.ghost { position: fixed; z-index: 20; pointer-events: none; transform-origin: top left; margin: 0; }
+.ghost .tile { scale: 1.12; box-shadow: 0 10px 24px #000a; }
+.ghost .label { display: none; }
 .home::after { content: ""; position: absolute; left: 13px; right: 13px; bottom: 8px; height: 5px; border-radius: 3px; background: #f3ead7; box-shadow: 0 0 4px #000a; }
 `;
 
@@ -58,7 +68,10 @@ class PhoneHome extends HTMLElement {
   #opener = null; // the icon an app opened from, for the zoom back and for focus
   #folderAt = null; // the slot of the folder whose panel is open
   #off = [];
-  #s; #pages; #dots; #dock; #panel; #app; #frame; #clock;
+  #s; #screen; #pages; #dots; #dock; #panel; #app; #frame; #clock; #tools;
+  #editing = false;
+  #press = null; // a pointer down on an icon: { id, x, y, icon, timer }
+  #drag = null; // an icon being dragged: { icon, from, inFolder, ghost, dx, dy, k, target, edge }
 
   connectedCallback() {
     if (document.documentElement.dataset.view !== 'phone') return; // hidden by the page's CSS in other views
@@ -68,6 +81,7 @@ class PhoneHome extends HTMLElement {
     on(window, 'hashchange', () => this.#sync());
     on(window, 'resize', () => this.#fit());
     on(document, 'keydown', (e) => { if (e.key === 'Escape') this.#escape(); });
+    on(window, 'blur', () => this.#cancelDrag());
     const tick = () => { this.#clock.textContent = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }); };
     tick();
     const timer = setInterval(tick, 15000);
@@ -108,8 +122,10 @@ class PhoneHome extends HTMLElement {
     home.setAttribute('aria-label', 'Home');
     this.#app = el('div', { className: 'app', hidden: true }, this.#frame, home);
     this.#app.setAttribute('role', 'dialog');
-    const status = el('div', { className: 'status' }, this.#clock, el('span', { className: 'tools' }));
-    s.append(el('style', { textContent: STYLE }), el('div', { className: 'phone' }, el('div', { className: 'screen' }, status, this.#pages, this.#dots, this.#dock, this.#panel, this.#app)));
+    this.#tools = el('span', { className: 'tools' });
+    const status = el('div', { className: 'status' }, this.#clock, this.#tools);
+    this.#screen = el('div', { className: 'screen' }, status, this.#pages, this.#dots, this.#dock, this.#panel, this.#app);
+    s.append(el('style', { textContent: STYLE }), el('div', { className: 'phone' }, this.#screen));
 
     // Home bar: tap, or swipe up from it.
     home.addEventListener('click', () => this.close());
@@ -121,6 +137,15 @@ class PhoneHome extends HTMLElement {
     this.#pages.addEventListener('scroll', () => this.#markDot(), { passive: true });
     this.#panel.addEventListener('click', (e) => { if (e.target === this.#panel) this.#closeFolder(); });
     s.addEventListener('click', (e) => this.#tap(e));
+    s.addEventListener('keydown', (e) => this.#key(e));
+    s.addEventListener('contextmenu', (e) => { if (e.target.closest('.icon')) e.preventDefault(); });
+    // Jiggle mode owns the finger: no page scrolling while it is on (the hold that started it had not scrolled yet).
+    s.addEventListener('touchmove', (e) => { if ((this.#editing || this.#drag) && e.cancelable) e.preventDefault(); }, { passive: false });
+    s.addEventListener('pointerdown', (e) => this.#down(e));
+    this.#screen.addEventListener('pointermove', (e) => this.#moveTo(e));
+    this.#screen.addEventListener('pointerup', (e) => this.#up(e));
+    this.#screen.addEventListener('pointercancel', () => this.#cancelDrag());
+    this.#screen.addEventListener('lostpointercapture', () => this.#cancelDrag());
     this.#render();
   }
 
@@ -141,6 +166,8 @@ class PhoneHome extends HTMLElement {
       return b;
     }));
     this.#goPage(Math.min(page, this.#layout.pages.length - 1), 'instant');
+    this.#screen.classList.toggle('editing', this.#editing);
+    this.#renderTools();
     if (this.#folderAt) this.#renderFolder();
   }
 
@@ -188,10 +215,172 @@ class PhoneHome extends HTMLElement {
 
   #tap(e) {
     const icon = e.target.closest('.icon');
+    if (this.#editing && !icon && e.target.closest('.pages, .dock')) { this.#setEditing(false); return; } // tap on the wallpaper
     if (!icon || e.metaKey || e.ctrlKey || e.shiftKey) return;
     e.preventDefault();
+    if (icon.dataset.id && icon.dataset.inFolder === undefined && this.#editing) return; // jiggling apps don't open
     if (icon.dataset.id) this.open(icon.dataset.id, icon);
     else this.#openFolder(this.#slotOf(icon), icon);
+  }
+
+  // ---- jiggle mode ----
+
+  #renderTools() {
+    const button = (text, fn) => { const b = el('button', { type: 'button', textContent: text }); b.addEventListener('click', fn); return b; };
+    this.#tools.replaceChildren(...(this.#editing
+      ? [button('Reset layout', () => this.#reset()), ' ', button('Done', () => this.#setEditing(false))]
+      : [button('Edit', () => this.#setEditing(true))]));
+  }
+
+  #setEditing(on) {
+    if (this.#editing === on) return;
+    this.#editing = on;
+    if (!on) { this.#layout = L.prune(this.#layout); this.#commit(); this.#closeFolder(); return; }
+    this.#render();
+  }
+
+  #reset() {
+    if (!confirm('Put every app back where it started?')) return;
+    this.#layout = L.defaultLayout(IDS);
+    this.#closeFolder();
+    this.#commit();
+  }
+
+  #commit() { L.save(localStorage, this.#layout); this.#render(); }
+
+  // Hold still on an icon for 500ms to start jiggling; in jiggle mode, moving 8px picks the icon up.
+  #down(e) {
+    const icon = e.target.closest('.icon');
+    if (!icon || e.button || this.#drag) return;
+    const press = { x: e.clientX, y: e.clientY, icon, id: e.pointerId, timer: 0 };
+    if (!this.#editing) press.timer = setTimeout(() => { this.#setEditing(true); press.icon = this.#same(icon) ?? icon; }, 500);
+    this.#press = press;
+  }
+
+  // The icon at the same place after a re-render.
+  #same(icon) {
+    const d = icon.dataset;
+    if (d.inFolder !== undefined) return this.#panel.querySelector(`.icon[data-in-folder="${d.inFolder}"]`);
+    return this.#s.querySelector(`.icon:not(.panel *)[data-where="${d.where}"][data-index="${d.index}"]${d.page ? `[data-page="${d.page}"]` : ''}`);
+  }
+
+  #moveTo(e) {
+    const p = this.#press;
+    if (p && !this.#drag && e.pointerId === p.id && Math.hypot(e.clientX - p.x, e.clientY - p.y) > 8) {
+      clearTimeout(p.timer);
+      if (this.#editing && p.icon.isConnected) this.#lift(e, p.icon); else this.#press = null;
+    }
+    if (this.#drag) this.#dragTo(e.clientX, e.clientY);
+  }
+
+  #up(e) {
+    if (this.#press) { clearTimeout(this.#press.timer); this.#press = null; }
+    if (!this.#drag) return;
+    const d = this.#drag;
+    this.#drag = null;
+    clearTimeout(d.edge?.timer);
+    d.ghost.remove();
+    this.#screen.releasePointerCapture?.(e.pointerId);
+    this.#layout = this.#dropped(d);
+    this.#commit();
+  }
+
+  #lift(e, icon) {
+    const r = icon.getBoundingClientRect();
+    const k = this.#screen.getBoundingClientRect().width / this.#screen.offsetWidth; // the frame's scale on wide screens
+    const ghost = icon.cloneNode(true);
+    ghost.classList.add('ghost');
+    ghost.removeAttribute('data-id');
+    this.#s.append(ghost); // outside the scaled .phone, so position: fixed is the viewport's
+    Object.assign(ghost.style, { width: `${icon.offsetWidth}px`, transform: `scale(${k})` });
+    const inFolder = icon.dataset.inFolder !== undefined;
+    this.#drag = { icon, from: this.#slotOf(icon), inFolder, ghost, dx: this.#press.x - r.left, dy: this.#press.y - r.top, target: null, edge: null };
+    this.#press = null;
+    icon.classList.add('held');
+    this.#screen.setPointerCapture(e.pointerId);
+  }
+
+  #dragTo(x, y) {
+    const d = this.#drag;
+    Object.assign(d.ghost.style, { left: `${x - d.dx}px`, top: `${y - d.dy}px` });
+    d.target?.classList.remove('target');
+    d.target = null;
+    this.#edgeHold(x);
+    const under = this.#s.elementFromPoint(x, y);
+    if (d.inFolder) {
+      if (under?.closest('.panel .box')) return; // still inside the folder: nothing to do until it leaves
+      this.#panel.hidden = true; // out of the folder: carry the app onto the home screen
+    }
+    if (under?.closest('.held')) return; // over its own slot
+    const box = under?.closest('.page, .dock');
+    if (!box) return;
+    // The icon under the pointer, or else the nearest one (the pointer is in a gap).
+    const near = (n) => { const t = n.querySelector('.tile').getBoundingClientRect(); return Math.hypot(x - t.left - t.width / 2, y - t.top - t.height / 2); };
+    const icon = under.closest('.icon:not(.held)') ?? [...box.querySelectorAll('.icon:not(.held)')].sort((a, b) => near(a) - near(b))[0];
+    if (icon) {
+      const t = icon.querySelector('.tile').getBoundingClientRect();
+      const middle = Math.abs(x - (t.left + t.width / 2)) < t.width / 4 && Math.abs(y - (t.top + t.height / 2)) < t.height / 4;
+      if (middle && d.icon.dataset.id && !d.inFolder) { d.target = icon; icon.classList.add('target'); return; } // drop here to group
+      const after = x > t.left + t.width / 2 || y > t.bottom + 20; // right of it, or below its row
+      const ref = after ? icon.nextElementSibling : icon;
+      if (ref !== d.icon && d.icon.nextElementSibling !== ref || d.icon.parentElement !== box) box.insertBefore(d.icon, ref);
+    } else if (d.icon.parentElement !== box || box.lastElementChild !== d.icon) box.append(d.icon);
+  }
+
+  // Holding the icon at the screen's left or right edge for 600ms turns the page (and makes a new one past the last).
+  #edgeHold(x) {
+    const d = this.#drag, r = this.#screen.getBoundingClientRect(), k = r.width / this.#screen.offsetWidth;
+    const dir = x < r.left + 24 * k ? -1 : x > r.right - 24 * k ? 1 : 0;
+    if (d.edge?.dir === dir) return;
+    clearTimeout(d.edge?.timer);
+    d.edge = { dir, timer: 0 };
+    if (!dir) return;
+    const turn = () => {
+      const pages = [...this.#pages.children], next = this.#page() + dir;
+      if (next < 0) return;
+      if (next >= pages.length) {
+        if (!pages.at(-1).querySelector('.icon:not(.held)')) return; // the last page is already empty
+        this.#pages.append(el('div', { className: 'page' }));
+        this.#dots.append(el('button', { type: 'button' }));
+      }
+      this.#goPage(next);
+      d.edge.timer = setTimeout(turn, 600);
+    };
+    d.edge.timer = setTimeout(turn, 600);
+  }
+
+  // Where the dragged icon ended up, as a new layout. Its DOM position is its final slot.
+  #dropped(d) {
+    if (d.target) return L.group(this.#layout, d.from, this.#slotOf(d.target));
+    const box = d.icon.parentElement, at = [...box.children].indexOf(d.icon);
+    if (d.inFolder && box.closest('.panel')) return this.#layout; // let go inside the folder
+    const to = box.classList.contains('dock') ? { where: 'dock', index: at } : { where: 'page', page: [...this.#pages.children].indexOf(box), index: at };
+    return d.inFolder ? L.ungroup(this.#layout, d.from, d.icon.dataset.id, to) : L.move(this.#layout, d.from, to);
+  }
+
+  #cancelDrag() {
+    if (this.#press) { clearTimeout(this.#press.timer); this.#press = null; }
+    if (!this.#drag) return;
+    clearTimeout(this.#drag.edge?.timer);
+    this.#drag.ghost.remove();
+    this.#drag = null;
+    this.#render(); // the layout is unchanged: put every icon back
+    if (this.#folderAt) this.#panel.hidden = false;
+  }
+
+  // Jiggle mode, keyboard: arrows move the focused icon one slot (up and down: a row of 4).
+  #key(e) {
+    const icon = e.target.closest?.('.icon');
+    const step = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -4, ArrowDown: 4 }[e.key];
+    if (!this.#editing || !icon || !step || icon.dataset.inFolder !== undefined) return;
+    e.preventDefault();
+    const from = this.#slotOf(icon);
+    const size = (from.where === 'dock' ? this.#layout.dock : this.#layout.pages[from.page]).length;
+    const index = Math.max(0, Math.min(size - 1, from.index + step));
+    if (index === from.index) return;
+    this.#layout = L.move(this.#layout, from, { ...from, index });
+    this.#commit();
+    this.#same({ dataset: { ...icon.dataset, index: String(index) } })?.focus();
   }
 
   #slotOf(node) {
@@ -207,8 +396,10 @@ class PhoneHome extends HTMLElement {
   }
 
   #escape() {
-    if (this.#openId !== null) this.close();
+    if (this.#drag) this.#cancelDrag();
+    else if (this.#openId !== null) this.close();
     else if (this.#folderAt) this.#closeFolder();
+    else this.#setEditing(false);
   }
 
   // ---- folders ----
@@ -228,7 +419,12 @@ class PhoneHome extends HTMLElement {
       n.dataset.inFolder = String(index);
       return n;
     }));
-    const title = el('h2', { textContent: f.folder });
+    let title = el('h2', { textContent: f.folder });
+    if (this.#editing) {
+      title = el('input', { value: f.folder });
+      title.setAttribute('aria-label', 'Folder name');
+      title.addEventListener('change', () => { this.#layout = L.renameFolder(this.#layout, this.#folderAt, title.value); this.#commit(); });
+    }
     this.#panel.replaceChildren(el('div', { className: 'box' }, title, grid));
   }
 

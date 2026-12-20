@@ -29,7 +29,7 @@ site-nav .views button { font: inherit; font-size: 14px; font-weight: 600; color
 site-nav .views button[aria-pressed="true"] { background: #e8b04a; color: #1f2a25; }
 site-nav .menu { display: none; font: inherit; font-size: 22px; line-height: 1; color: #f3ead7; background: none; border: 1px solid #34413a; border-radius: 8px; padding: 6px 10px; cursor: pointer; }
 @media (min-width: 1101px) {
-  site-nav nav[popover] { display: block; position: static; inset: auto; margin: 0; padding: 0; border: 0; background: none; color: inherit; overflow: visible; }
+  site-nav nav[popover] { flex: 1 1 0; min-width: 0; display: block; position: static; inset: auto; margin: 0; padding: 0; border: 0; background: none; color: inherit; overflow: visible; }
 }
 @media (max-width: 1100px) {
   site-nav .menu { display: block; }

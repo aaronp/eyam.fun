@@ -38,7 +38,8 @@ export function move(layout, from, to) {
   const l = structuredClone(layout);
   const [item] = list(l, from).splice(from.index, 1);
   if (item === undefined) return layout;
-  list(l, to).splice(to.index, 0, item);
+  const cap = to.where === 'dock' ? DOCK_SIZE : PAGE_SIZE;
+  list(l, to).splice(Math.min(to.index, cap - 1), 0, item); // dropped past the end of a full row: it stays, the last one moves on
   return overflow(l);
 }
 

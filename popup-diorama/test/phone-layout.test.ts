@@ -40,6 +40,10 @@ describe('move', () => {
     const out = L.move(def(), { where: 'page', page: 0, index: 0 }, { where: 'dock', index: 0 });
     expect(out).toEqual({ dock: ['e', 'a', 'b', 'c'], pages: [['d', 'f']] });
   });
+  it('dropping at the end of a full dock keeps the dropped app and pushes out the last one', () => {
+    const out = L.move(def(), { where: 'page', page: 0, index: 0 }, { where: 'dock', index: 4 });
+    expect(out).toEqual({ dock: ['a', 'b', 'c', 'e'], pages: [['d', 'f']] });
+  });
   it('overflows a full page onto a new page', () => {
     const many = Array.from({ length: 25 }, (_, i) => `x${i}`);
     const start = { dock: ['x24'], pages: [many.slice(0, 24)] };
