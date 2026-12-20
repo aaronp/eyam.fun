@@ -23,7 +23,7 @@ button{font:inherit;color:inherit}
 .chip{height:34px;padding:0 14px;border-radius:999px;border:1px solid color-mix(in srgb,var(--ink) 22%,transparent);background:color-mix(in srgb,var(--ink) 7%,transparent);font-size:13px;font-weight:600;cursor:pointer}
 .chip:hover{background:color-mix(in srgb,var(--ink) 14%,transparent)}
 
-.caption{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,2.4fr) minmax(0,1fr);align-items:center;gap:12px;padding:calc(10px + (40px + var(--tilt-room,0px)) * var(--scale)) clamp(16px,3vw,32px) 22px;position:relative;z-index:5}
+.caption{display:grid;justify-items:center;padding:calc(10px + (40px + var(--tilt-room,0px)) * var(--scale)) clamp(16px,3vw,32px) 22px;position:relative;z-index:5}
 .caption .mid{display:flex;flex-direction:column;align-items:center;gap:6px;text-align:center}
 .caption h2{margin:0;font-family:var(--font-display);font-weight:650;font-size:clamp(20px,2.4vw,26px);line-height:1.15}
 .caption p{margin:0;max-width:60ch;line-height:1.45}
@@ -37,16 +37,13 @@ button{font:inherit;color:inherit}
 .dot:disabled{cursor:default}
 .dot.on{background-color:var(--accent)}
 .linkish{background:none;border:0;padding:4px 2px;color:var(--accent);font-weight:600;font-size:13px;cursor:pointer;text-decoration:underline;text-underline-offset:3px}
-.turn{display:inline-flex;align-items:center;gap:10px;height:48px;padding:0 18px;border-radius:999px;border:1px solid color-mix(in srgb,var(--ink) 22%,transparent);background:color-mix(in srgb,var(--ink) 7%,transparent);font-weight:600;font-size:14px;cursor:pointer;white-space:nowrap}
+.row{display:grid;grid-template-columns:auto minmax(0,1fr) auto;align-items:center;gap:8px;padding:0 clamp(8px,2vw,24px)}
+.side{position:relative;z-index:5}
+.turn span{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
+.turn{display:inline-grid;place-items:center;width:48px;height:48px;padding:0;border-radius:999px;border:1px solid color-mix(in srgb,var(--ink) 22%,transparent);background:color-mix(in srgb,var(--ink) 7%,transparent);font-weight:600;font-size:14px;cursor:pointer;white-space:nowrap}
 .turn:hover:not(:disabled){background:color-mix(in srgb,var(--ink) 14%,transparent)}
 .turn:disabled{opacity:.4;cursor:default}
 .turn svg{flex:none}
-.end{justify-self:end}
-@media (max-width:640px){
-  .caption{grid-template-columns:1fr 1fr}
-  .caption .mid{grid-column:1 / -1;order:-1}
-  .turn span{position:absolute;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0)}
-}
 
 /* ---------- stage ---------- */
 .viewport{position:relative;width:100%;height:var(--viewport-h);overflow:visible}

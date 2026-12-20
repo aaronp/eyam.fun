@@ -1,4 +1,4 @@
-import { createBook, decodeRoute, toOutlineHtml } from '../../src/index';
+import { createBook, decodeRoute } from '../../src/index';
 import './gazette';
 import { eyam } from './manifest';
 import { views } from './views';
@@ -27,13 +27,7 @@ if (document.documentElement.dataset.view === 'phone') {
   const built = createBook(eyam);
   const phone = document.querySelector('phone-home') as (Element & { site?: unknown }) | null;
   if (!phone) throw new Error('example: no <phone-home> on the page');
-  phone.site = { book: built, views, outline: toOutlineHtml(built), decode: (route: string) => decodeRoute(built, route) };
+  phone.site = { book: built, views, decode: (route: string) => decodeRoute(built, route) };
 } else {
   book.manifest = eyam;
 }
-
-// The same words as plain HTML, for the "read it as text" section and search engines.
-// On a real site, render this at build time into the page instead of at runtime.
-const text = document.querySelector('#text-version');
-if (!text) throw new Error('example: no #text-version on the page');
-text.innerHTML = toOutlineHtml(createBook(eyam));

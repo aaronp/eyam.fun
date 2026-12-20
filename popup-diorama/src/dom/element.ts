@@ -278,8 +278,8 @@ export class PopupBookElement extends HTMLElement {
     const readMore = h('button', { type: 'button', class: 'linkish', 'data-do': 'read' }, 'Read more');
     const dots = h('span', { class: 'dots', role: 'group', 'aria-label': 'Pages' });
     const where = h('span', {});
-    const left = h('div', {});
-    const right = h('div', { class: 'end' });
+    const left = h('div', { class: 'side' });
+    const right = h('div', { class: 'side' });
     const dialog = h('dialog', { class: 'panel' });
     const live = h('p', { class: 'sr-only', 'aria-live': 'polite' });
 
@@ -291,11 +291,11 @@ export class PopupBookElement extends HTMLElement {
       ),
     );
     const caption = h('div', { class: 'caption', part: 'caption' },
-      left,
       h('div', { class: 'mid' }, title, summary, hint, h('div', { class: 'meta' }, dots, where, readMore)),
-      right,
     );
-    const frame = h('section', { class: cam.freeLook ? 'frame' : 'frame freeze', 'aria-label': book.title }, bar, viewport, caption, dialog, live);
+    // The turn buttons sit either side of the book.
+    const row = h('div', { class: 'row' }, left, viewport, right);
+    const frame = h('section', { class: cam.freeLook ? 'frame' : 'frame freeze', 'aria-label': book.title }, bar, row, caption, dialog, live);
     const extra = m.css ? h('style', {}, m.css) : null;
     this.#root.replaceChildren(h('style', {}, styles), ...(extra ? [extra] : []), frame);
 
@@ -311,11 +311,15 @@ export class PopupBookElement extends HTMLElement {
       this.#cleanups.push(() => el.removeEventListener(type, fn as EventListener));
     };
 
-    // Fit the stage to the width we are given.
+    // Fit the stage to the width we are given, and to the window's height so the bar and caption stay in view.
+    // Space above the book counts only when the book starts within the first screen (under a site header, say).
+    const chrome = [p.frame.querySelector<HTMLElement>('.bar'), p.frame.querySelector<HTMLElement>('.caption')];
     const fit = () => {
       const stageW = ctl.book.spreadWidth + STAGE_MARGIN_X * 2;
       const stageH = Math.round(ctl.book.pageHeight * 1.135);
-      const s = Math.min(1.35, p.viewport.clientWidth / stageW);
+      const top = this.getBoundingClientRect().top + scrollY;
+      const roomH = innerHeight - (top < innerHeight ? Math.max(0, top) : 0) - chrome.reduce((n, el) => n + (el?.offsetHeight ?? 0), 0);
+      const s = Math.min(1.35, p.viewport.clientWidth / stageW, roomH > 0 ? roomH / stageH : Infinity);
       if (!(s > 0)) return; // not laid out yet
       this.style.setProperty('--scale', s.toFixed(4));
       this.style.setProperty('--viewport-h', `${Math.round(stageH * s)}px`);
@@ -325,6 +329,7 @@ export class PopupBookElement extends HTMLElement {
       ro.observe(p.viewport);
       this.#cleanups.push(() => ro.disconnect());
     }
+    on(window, 'resize', fit);
     fit();
 
     // Clicks: hotspots and chrome buttons, by delegation.
@@ -693,7 +698,7 @@ export class PopupBookElement extends HTMLElement {
     const inside = v.nav.path.length > 0;
     const count = ctl.book.spreads.length;
     const btn = (doWhat: string, label: string, iconPath: string, disabled: boolean, iconAfter = false) =>
-      h('button', { type: 'button', class: 'turn', 'data-do': doWhat, disabled }, ...(iconAfter ? [h('span', {}, label), icon(iconPath)] : [icon(iconPath), h('span', {}, label)]));
+      h('button', { type: 'button', class: 'turn', 'data-do': doWhat, title: label, disabled }, ...(iconAfter ? [h('span', {}, label), icon(iconPath)] : [icon(iconPath), h('span', {}, label)]));
     const want = inside ? `out:${busy}` : `turns:${v.nav.spread}:${busy}`;
     if (p.left.dataset.state === want) return;
     p.left.dataset.state = want;

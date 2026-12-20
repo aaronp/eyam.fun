@@ -1,6 +1,6 @@
 // The phone's app navigation as plain data: which screens the URL names, which URL a stack of screens has, and what
-// each scene offers. No DOM. `site` is { book, views, outline, decode } from main.ts.
-/** @typedef {{ type: 'scene', id: string, route: string } | { type: 'slug', slug: string } | { type: 'panel', id: string } | { type: 'outline' }} Screen */
+// each scene offers. No DOM. `site` is { book, views, decode } from main.ts.
+/** @typedef {{ type: 'scene', id: string, route: string } | { type: 'slug', slug: string } | { type: 'panel', id: string }} Screen */
 /** @typedef {{ label: string, glyph: string, to: Screen | { href: string }, mode: 'push' | 'replace' | 'external' }} Item */
 
 // Manifest links are relative to the site root; any base works for telling a site page from another site.
@@ -17,8 +17,7 @@ export function slugOf(href, root) {
 /** The screens a URL names, from the bottom of the stack up. Anything it can't trust is refused, with the reason. */
 export function stackFromUrl(site, url, root) {
   const u = new URL(url), screens = [];
-  if (u.hash === '#text') screens.push({ type: 'outline' });
-  else if (u.hash.startsWith('#/')) {
+  if (u.hash.startsWith('#/')) {
     let r, ids;
     try {
       r = site.decode(u.hash.slice(1));
@@ -45,7 +44,6 @@ export function urlFor(root, screens) {
   url.searchParams.set('view', 'phone');
   const scene = screens.findLast((s) => s.type === 'scene');
   if (scene) url.hash = scene.route;
-  if (screens.some((s) => s.type === 'outline')) url.hash = 'text';
   const top = screens.findLast((s) => s.type !== 'panel');
   if (top?.type === 'slug') url.searchParams.set('open', top.slug);
   return url.href;
@@ -86,7 +84,6 @@ export function appViewFor(site, slug) {
 export function titleOf(site, screen) {
   if (screen.type === 'scene') return site.book.scene(screen.id).title;
   if (screen.type === 'panel') return site.book.panel(screen.id).title;
-  if (screen.type === 'outline') return 'Read as text';
   const extra = extraFor(site, screen.slug), view = appViewFor(site, screen.slug);
   return extra?.label ?? view.title ?? screen.slug.replace(/\/$/, '');
 }
