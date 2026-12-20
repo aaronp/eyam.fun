@@ -79,16 +79,21 @@ export function prune(layout) {
 
 /** @param {Storage} storage @param {string[]} ids @returns {Layout} */
 export function load(storage, ids) {
-  const raw = storage.getItem(KEY);
-  if (raw === null) return defaultLayout(ids);
-  try { return reconcile(JSON.parse(raw), ids); } catch (e) {
-    console.warn(`phone: ignoring the saved layout, it is not valid JSON (${e.message})`);
+  try {
+    const raw = storage.getItem(KEY);
+    return raw === null ? defaultLayout(ids) : reconcile(JSON.parse(raw), ids);
+  } catch (e) {
+    console.warn(`phone: using the default layout, the saved one could not be read (${e.message})`);
     return defaultLayout(ids);
   }
 }
 
 /** @param {Storage} storage @param {Layout} layout */
-export function save(storage, layout) { storage.setItem(KEY, JSON.stringify(layout)); }
+export function save(storage, layout) {
+  try { storage.setItem(KEY, JSON.stringify(layout)); } catch (e) {
+    console.warn(`phone: the layout could not be saved, it will last until the page is closed (${e.message})`);
+  }
+}
 
 const list = (l, slot) => (slot.where === 'dock' ? l.dock : (l.pages[slot.page] ??= []));
 const same = (a, b) => a.where === b.where && a.index === b.index && (a.where === 'dock' || a.page === b.page);

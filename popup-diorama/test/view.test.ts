@@ -4,6 +4,8 @@ type EyamView = {
   viewFor(search: string, width: number, framed: boolean): 'book' | 'phone' | 'app';
   withView(href: string, base: string, view: string): string;
   current: 'book' | 'phone' | 'app';
+  siteUrl(id: string, root: string): URL | null;
+  inheritedView(search: string, referrer: string, origin: string): 'book' | 'phone' | null;
 };
 let v: EyamView;
 
@@ -47,4 +49,32 @@ describe('withView', () => {
 it('marks <html> with the current view', () => {
   expect(['book', 'phone', 'app']).toContain(document.documentElement.dataset.view);
   expect(document.documentElement.dataset.view).toBe(v.current);
+});
+
+describe('siteUrl', () => {
+  const root = 'http://x/site/';
+  it('resolves scene hashes and site paths', () => {
+    expect(v.siteUrl('#/st-lawrences', root)?.href).toBe('http://x/site/#/st-lawrences');
+    expect(v.siteUrl('miners/', root)?.href).toBe('http://x/site/miners/');
+  });
+  it('rejects anything off the site', () => {
+    expect(v.siteUrl('javascript:alert(1)//', root)).toBeNull();
+    expect(v.siteUrl('https://example.com/', root)).toBeNull();
+    expect(v.siteUrl('//example.com/', root)).toBeNull();
+    expect(v.siteUrl('../other/', root)).toBeNull();
+  });
+});
+
+describe('inheritedView', () => {
+  it('carries book or phone over from a same-site page when the URL has none', () => {
+    expect(v.inheritedView('', 'http://x/?view=book#/village', 'http://x')).toBe('book');
+    expect(v.inheritedView('', 'http://x/pump-track/?view=phone', 'http://x')).toBe('phone');
+  });
+  it('does nothing when the URL has a view, the referrer has none, or it is another site', () => {
+    expect(v.inheritedView('?view=phone', 'http://x/?view=book', 'http://x')).toBeNull();
+    expect(v.inheritedView('', 'http://x/', 'http://x')).toBeNull();
+    expect(v.inheritedView('', 'https://other.org/?view=book', 'http://x')).toBeNull();
+    expect(v.inheritedView('', '', 'http://x')).toBeNull();
+    expect(v.inheritedView('', 'http://x/?view=app', 'http://x')).toBeNull();
+  });
 });

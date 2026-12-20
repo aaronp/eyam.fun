@@ -113,3 +113,19 @@ describe('load and save', () => {
     expect(L.load(memory(), ids)).toEqual(def());
   });
 });
+
+describe('storage that throws (blocked cookies, some private modes)', () => {
+  const blocked = { getItem: () => { throw new Error('denied'); }, setItem: () => { throw new Error('denied'); } } as unknown as Storage;
+  it('load warns and uses the default', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    expect(L.load(blocked, ids)).toEqual(def());
+    expect(warn).toHaveBeenCalled();
+    warn.mockRestore();
+  });
+  it('save warns and does not throw', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    expect(() => L.save(blocked, def())).not.toThrow();
+    expect(warn).toHaveBeenCalled();
+    warn.mockRestore();
+  });
+});

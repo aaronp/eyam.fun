@@ -63,7 +63,8 @@ document.addEventListener('click', (e) => {
     if (a.classList.contains('home')) phone.close(); else phone.open(idFor(url));
     return;
   }
-  if (hasView) a.href = withView(a.getAttribute('href'), location.href, view);
+  // Hash-only links keep the query anyway, and main.ts (VITE_ROUTING=none) looks for them by their #/ href.
+  if (hasView && !a.getAttribute('href').startsWith('#')) a.href = withView(a.getAttribute('href'), location.href, view);
 }, true);
 
 function switchTo(next) {
@@ -71,7 +72,7 @@ function switchTo(next) {
   if (next === 'phone' && !onRoot) { location.href = phoneUrl(); return; }
   const here = new URL(location.href), open = here.searchParams.get('open');
   // Leaving the phone with a game open goes to that game's page.
-  const to = next === 'book' && open ? new URL(open, root) : here;
+  const to = (next === 'book' && open && globalThis.eyamView.siteUrl(open, root.href)) || here;
   to.searchParams.delete('open');
   to.searchParams.set('view', next);
   location.href = to.href;

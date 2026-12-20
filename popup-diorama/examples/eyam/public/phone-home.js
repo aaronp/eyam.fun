@@ -60,6 +60,12 @@ const STYLE = `
 `;
 
 const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
+// The frame URL for an app id, or null if it isn't a page of this site (?open= comes from the URL, so from anyone).
+const appSrc = (id) => {
+  const url = globalThis.eyamView.siteUrl(id.startsWith('#') ? './' + id : id, root.href);
+  url?.searchParams.set('view', 'app');
+  return url;
+};
 const glyphOf = (id) => APPS.get(id)?.glyph ?? '📍';
 
 class PhoneHome extends HTMLElement {
@@ -93,15 +99,18 @@ class PhoneHome extends HTMLElement {
 
   /** Open a site page as an app: a LINKS href, a #/scene hash, #text, or a path from the site root (miners/). */
   open(id, from = this.#iconFor(id)) {
+    if (!appSrc(id)) return;
     const url = new URL(root);
     url.searchParams.set('view', 'phone');
     if (id.startsWith('#')) url.hash = id; else url.searchParams.set('open', id);
-    if (url.href !== location.href) history.pushState(null, '', url);
+    if (url.href !== location.href) history.pushState({ phoneApp: true }, '', url);
     this.#show(id, from);
   }
 
   close() {
     if (this.#openId === null) return;
+    // Opened from the home screen: step back to it, so Back doesn't reopen the app. Opened by a link: go home.
+    if (history.state?.phoneApp) { history.back(); return; }
     const url = new URL(root);
     url.searchParams.set('view', 'phone');
     history.pushState(null, '', url);
@@ -117,10 +126,9 @@ class PhoneHome extends HTMLElement {
     this.#dock = el('div', { className: 'dock' });
     this.#dock.setAttribute('aria-label', 'Dock');
     this.#panel = el('div', { className: 'panel', hidden: true });
-    this.#frame = el('iframe', { title: 'App' });
     const home = el('button', { className: 'home', type: 'button' });
     home.setAttribute('aria-label', 'Home');
-    this.#app = el('div', { className: 'app', hidden: true }, this.#frame, home);
+    this.#app = el('div', { className: 'app', hidden: true }, home);
     this.#app.setAttribute('role', 'dialog');
     this.#tools = el('span', { className: 'tools' });
     const status = el('div', { className: 'status' }, this.#clock, this.#tools);
@@ -448,12 +456,18 @@ class PhoneHome extends HTMLElement {
   #show(id, from) {
     if (this.#openId === id) return;
     this.#closeFolder();
-    const src = id.startsWith('#') ? new URL('./' + id, root) : new URL(id, root);
-    src.searchParams.set('view', 'app');
+    const src = appSrc(id);
+    if (!src) { this.#hide(); return; }
     this.#openId = id;
     this.#opener = from ?? null;
-    this.#frame.src = src.href;
-    this.#frame.title = APPS.get(id)?.label ?? 'App';
+    // A new frame each time: changing one frame's src adds entries to the page's Back history.
+    this.#frame?.remove();
+    this.#frame = el('iframe', { title: APPS.get(id)?.label ?? 'App', src: src.href });
+    // Keys inside the app reach the app's own document, so listen there for Escape (same origin).
+    this.#frame.addEventListener('load', (e) => {
+      e.target.contentWindow?.addEventListener('keydown', (k) => { if (k.key === 'Escape') this.close(); });
+    });
+    this.#app.prepend(this.#frame);
     this.#app.hidden = false;
     this.#setInert(true);
     this.#zoom(false);
@@ -467,7 +481,8 @@ class PhoneHome extends HTMLElement {
     this.#zoom(true).then(() => {
       if (this.#openId !== null) return; // reopened meanwhile
       this.#app.hidden = true;
-      this.#frame.src = 'about:blank';
+      this.#frame?.remove();
+      this.#frame = null;
     });
     this.#opener?.focus();
   }
