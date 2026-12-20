@@ -14,28 +14,21 @@ const root = new URL('./', import.meta.url);
 const APPS = new Map(LINKS.map(([label, id, glyph, colour]) => [id, { label, glyph, colour }]));
 const IDS = [...APPS.keys()];
 const reduced = matchMedia('(prefers-reduced-motion: reduce)');
-const narrow = matchMedia('(max-width: 699px)');
-const FRAME_W = 414, FRAME_H = 868; // a 390×844 screen plus the bezel
 
 const STYLE = `
-:host { display: flex; justify-content: center; padding-top: 16px; box-sizing: border-box; font-family: "Figtree", system-ui, sans-serif; color: #f3ead7; }
-.phone { width: ${FRAME_W}px; height: ${FRAME_H}px; flex: none; box-sizing: border-box; border: 12px solid #0d1310; border-radius: 52px; box-shadow: 0 24px 60px #000a; transform-origin: top center; background: #0d1310; }
-.screen { position: relative; height: 100%; border-radius: 40px; overflow: hidden; display: flex; flex-direction: column;
+:host { display: flex; box-sizing: border-box; font-family: "Figtree", system-ui, sans-serif; color: #f3ead7; }
+.phone { width: 100%; height: 100%; }
+.screen { position: relative; height: 100%; overflow: hidden; display: flex; flex-direction: column;
   background: radial-gradient(120% 70% at 20% 0%, #3d6b52 0%, transparent 60%), linear-gradient(165deg, #2c4a3c, #1f2a25 55%, #3f2a1e); }
-@media (max-width: 699px) {
-  :host { padding: 0; }
-  .phone { width: 100%; height: 100%; border: 0; border-radius: 0; box-shadow: none; }
-  .screen { border-radius: 0; }
-}
 .status { display: flex; justify-content: space-between; align-items: center; height: 44px; padding: 0 18px 0 26px; font-weight: 600; font-size: 15px; flex: none; }
 .status button { font: inherit; font-size: 13px; color: #f3ead7; background: #0004; border: 0; border-radius: 999px; padding: 4px 12px; cursor: pointer; }
 .pages { flex: 1; display: flex; overflow-x: auto; overflow-y: hidden; scroll-snap-type: x mandatory; scrollbar-width: none; overscroll-behavior-x: contain; }
 .pages::-webkit-scrollbar { display: none; }
-.page { flex: 0 0 100%; scroll-snap-align: start; display: grid; grid-template-columns: repeat(4, 1fr); grid-template-rows: repeat(6, minmax(0, 1fr)); gap: 4px 4px; padding: 12px 12px 0; box-sizing: border-box; }
+.page { flex: 0 0 100%; scroll-snap-align: start; display: grid; grid-template-columns: repeat(4, 1fr); grid-template-rows: repeat(6, minmax(0, 1fr)); gap: 4px 4px; padding: 12px max(12px, (100% - 720px) / 2) 0; /* wide screens: the grid stays tablet-sized, centred */ box-sizing: border-box; }
 .dots { display: flex; justify-content: center; gap: 8px; padding: 8px; flex: none; }
 .dots button { width: 8px; height: 8px; padding: 0; border: 0; border-radius: 50%; background: #f3ead766; cursor: pointer; }
 .dots button[aria-current] { background: #f3ead7; }
-.dock { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); /* one row, even with an extra icon held over it */ margin: 0 12px 14px; padding: 12px 6px; min-height: 76px; border-radius: 30px; background: #f3ead722; backdrop-filter: blur(12px); flex: none; }
+.dock { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); /* one row, even with an extra icon held over it */ margin: 0 auto 14px; width: min(100% - 24px, 600px); box-sizing: border-box; padding: 12px 6px; min-height: 76px; border-radius: 30px; background: #f3ead722; backdrop-filter: blur(12px); flex: none; }
 .dock .label { display: none; }
 .icon { display: flex; flex-direction: column; align-items: center; justify-content: start; gap: 5px; min-width: 0; color: inherit; text-decoration: none; background: none; border: 0; padding: 0; font: inherit; cursor: pointer; -webkit-touch-callout: none; user-select: none; -webkit-user-select: none; touch-action: pan-x; }
 .icon:focus-visible { outline: none; }
@@ -254,14 +247,10 @@ class PhoneHome extends HTMLElement {
   #goPage(p, behavior = reduced.matches ? 'instant' : 'smooth') { this.#pages.scrollTo({ left: p * this.#pages.clientWidth, behavior }); this.#markDot(p); }
   #markDot(p = this.#page()) { [...this.#dots.children].forEach((d, i) => d.toggleAttribute('aria-current', i === p)); }
 
-  // Wide screens: the phone in a frame, scaled down to fit the window. Narrow screens: the phone fills it.
+  // The phone fills the window below the header, on any screen.
   #fit() {
     const top = this.getBoundingClientRect().top + scrollY;
-    const phone = this.#s.querySelector('.phone');
-    if (narrow.matches) { phone.style.transform = ''; this.style.height = `${innerHeight - top}px`; return; }
-    const k = Math.min(1, (innerHeight - top - 32) / FRAME_H, (innerWidth - 32) / FRAME_W);
-    phone.style.transform = `scale(${k})`;
-    this.style.height = `${FRAME_H * k + 32}px`;
+    this.style.height = `${innerHeight - top}px`;
   }
 
   // ---- taps ----
