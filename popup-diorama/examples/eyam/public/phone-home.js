@@ -34,6 +34,10 @@ const STYLE = `
 .icon:focus-visible { outline: none; }
 .icon:focus-visible .tile { outline: 3px solid #e8b04a; outline-offset: 2px; }
 .tile { width: 60px; height: 60px; border-radius: 16px; display: grid; place-items: center; font-size: 32px; box-shadow: 0 2px 6px #0005; }
+/* short screens: a row is a sixth of the page, so the tile gives way to keep its label inside the row */
+.page { container-type: size; }
+.page .tile { width: min(60px, (100cqh - 20px) / 6 - 21px); height: min(60px, (100cqh - 20px) / 6 - 21px); }
+.page .icon:not(.folder) .tile { font-size: min(32px, (100cqh - 20px) / 11 - 11px); }
 .folder .tile { background: #f3ead733; backdrop-filter: blur(8px); grid-template-columns: repeat(3, 1fr); padding: 7px; box-sizing: border-box; gap: 2px; font-size: 11px; }
 .label { font-size: 11.5px; max-width: 76px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-shadow: 0 1px 2px #000a; }
 .panel { position: absolute; inset: 0; display: grid; place-items: center; background: #0006; backdrop-filter: blur(14px); z-index: 5; }
