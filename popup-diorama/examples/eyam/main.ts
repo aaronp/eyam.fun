@@ -21,6 +21,9 @@ if (routing === 'none') {
   });
 }
 
+// In Phone view the book is hidden and the phone owns the URL's hash, so the book must not write it.
+if (document.documentElement.dataset.view === 'phone') book.removeAttribute('routing');
+
 book.manifest = eyam;
 
 // The same words as plain HTML, for the "read it as text" section and search engines.
