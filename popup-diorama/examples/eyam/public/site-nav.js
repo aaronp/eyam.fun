@@ -23,7 +23,7 @@ site-nav .home { font-family: "Fraunces", Georgia, serif; font-size: 22px; font-
 site-nav ul { display: flex; flex-wrap: wrap; gap: 6px 20px; list-style: none; margin: 0; padding: 0; font-weight: 600; }
 site-nav nav a { color: #f3ead7; text-decoration: none; padding: 6px 2px; }
 site-nav nav a:hover, site-nav nav a[aria-current] { text-decoration: underline; }
-site-nav .end { display: flex; align-items: center; gap: 12px; }
+site-nav .end { order: 1; display: flex; align-items: center; gap: 12px; }
 site-nav .views { display: flex; border: 1px solid #34413a; border-radius: 8px; overflow: hidden; }
 site-nav .views button { font: inherit; font-size: 14px; font-weight: 600; color: #f3ead7; background: none; border: 0; padding: 7px 12px; cursor: pointer; }
 site-nav .views button[aria-pressed="true"] { background: #e8b04a; color: #1f2a25; }

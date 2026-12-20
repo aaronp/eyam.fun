@@ -1,0 +1,295 @@
+// <phone-home>: the site as a phone home screen. Apps are the site's LINKS; tapping one opens its page inside the phone
+// in a frame (?view=app), with a home bar to come back. Pages swipe sideways; the layout is the visitor's own (localStorage).
+// The URL says what is open: a #/scene hash, or ?open=<path> for other pages, so links, Back and reloads all work.
+import { LINKS } from './site-nav.js';
+import * as L from './phone-layout.js';
+
+const root = new URL('./', import.meta.url);
+const APPS = new Map(LINKS.map(([label, id, glyph, colour]) => [id, { label, glyph, colour }]));
+const IDS = [...APPS.keys()];
+const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+const narrow = matchMedia('(max-width: 699px)');
+const FRAME_W = 414, FRAME_H = 868; // a 390×844 screen plus the bezel
+
+const STYLE = `
+:host { display: flex; justify-content: center; padding-top: 16px; box-sizing: border-box; font-family: "Figtree", system-ui, sans-serif; color: #f3ead7; }
+.phone { width: ${FRAME_W}px; height: ${FRAME_H}px; flex: none; box-sizing: border-box; border: 12px solid #0d1310; border-radius: 52px; box-shadow: 0 24px 60px #000a; transform-origin: top center; background: #0d1310; }
+.screen { position: relative; height: 100%; border-radius: 40px; overflow: hidden; display: flex; flex-direction: column;
+  background: radial-gradient(120% 70% at 20% 0%, #3d6b52 0%, transparent 60%), linear-gradient(165deg, #2c4a3c, #1f2a25 55%, #3f2a1e); }
+@media (max-width: 699px) {
+  :host { padding: 0; }
+  .phone { width: 100%; height: 100%; border: 0; border-radius: 0; box-shadow: none; }
+  .screen { border-radius: 0; }
+}
+.status { display: flex; justify-content: space-between; align-items: center; height: 44px; padding: 0 18px 0 26px; font-weight: 600; font-size: 15px; flex: none; }
+.status button { font: inherit; font-size: 13px; color: #f3ead7; background: #0004; border: 0; border-radius: 999px; padding: 4px 12px; cursor: pointer; }
+.pages { flex: 1; display: flex; overflow-x: auto; overflow-y: hidden; scroll-snap-type: x mandatory; scrollbar-width: none; overscroll-behavior-x: contain; }
+.pages::-webkit-scrollbar { display: none; }
+.page { flex: 0 0 100%; scroll-snap-align: start; display: grid; grid-template-columns: repeat(4, 1fr); grid-template-rows: repeat(6, minmax(0, 1fr)); gap: 4px 4px; padding: 12px 12px 0; box-sizing: border-box; }
+.dots { display: flex; justify-content: center; gap: 8px; padding: 8px; flex: none; }
+.dots button { width: 8px; height: 8px; padding: 0; border: 0; border-radius: 50%; background: #f3ead766; cursor: pointer; }
+.dots button[aria-current] { background: #f3ead7; }
+.dock { display: grid; grid-template-columns: repeat(4, 1fr); margin: 0 12px 14px; padding: 12px 6px; min-height: 76px; border-radius: 30px; background: #f3ead722; backdrop-filter: blur(12px); flex: none; }
+.dock .label { display: none; }
+.icon { display: flex; flex-direction: column; align-items: center; justify-content: start; gap: 5px; min-width: 0; color: inherit; text-decoration: none; background: none; border: 0; padding: 0; font: inherit; cursor: pointer; -webkit-touch-callout: none; user-select: none; -webkit-user-select: none; touch-action: pan-x; }
+.icon:focus-visible { outline: none; }
+.icon:focus-visible .tile { outline: 3px solid #e8b04a; outline-offset: 2px; }
+.tile { width: 60px; height: 60px; border-radius: 16px; display: grid; place-items: center; font-size: 32px; box-shadow: 0 2px 6px #0005; }
+.folder .tile { background: #f3ead733; backdrop-filter: blur(8px); grid-template-columns: repeat(3, 1fr); padding: 7px; box-sizing: border-box; gap: 2px; font-size: 11px; }
+.label { font-size: 11.5px; max-width: 76px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-shadow: 0 1px 2px #000a; }
+.panel { position: absolute; inset: 0; display: grid; place-items: center; background: #0006; backdrop-filter: blur(14px); z-index: 5; }
+.panel[hidden], .app[hidden] { display: none; }
+.panel .box { width: 300px; }
+.panel h2, .panel input { font: 600 26px "Fraunces", Georgia, serif; color: #f3ead7; text-align: center; margin: 0 0 14px; background: none; border: 0; width: 100%; }
+.panel input { border-bottom: 1px solid #f3ead766; }
+.panel .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px 8px; padding: 22px 12px; border-radius: 32px; background: #f3ead726; }
+.app { position: absolute; inset: 0; z-index: 10; background: #1f2a25; }
+.app iframe { width: 100%; height: 100%; border: 0; display: block; }
+.home { position: absolute; left: 50%; bottom: 0; translate: -50% 0; width: 160px; height: 26px; border: 0; background: none; cursor: pointer; touch-action: none; }
+.home::after { content: ""; position: absolute; left: 13px; right: 13px; bottom: 8px; height: 5px; border-radius: 3px; background: #f3ead7; box-shadow: 0 0 4px #000a; }
+`;
+
+const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
+const glyphOf = (id) => APPS.get(id)?.glyph ?? '📍';
+
+class PhoneHome extends HTMLElement {
+  #layout = L.load(localStorage, IDS);
+  #openId = null;
+  #opener = null; // the icon an app opened from, for the zoom back and for focus
+  #folderAt = null; // the slot of the folder whose panel is open
+  #off = [];
+  #s; #pages; #dots; #dock; #panel; #app; #frame; #clock;
+
+  connectedCallback() {
+    if (document.documentElement.dataset.view !== 'phone') return; // hidden by the page's CSS in other views
+    if (!this.shadowRoot) this.#build();
+    const on = (t, type, fn) => { t.addEventListener(type, fn); this.#off.push(() => t.removeEventListener(type, fn)); };
+    on(window, 'popstate', () => this.#sync());
+    on(window, 'hashchange', () => this.#sync());
+    on(window, 'resize', () => this.#fit());
+    on(document, 'keydown', (e) => { if (e.key === 'Escape') this.#escape(); });
+    const tick = () => { this.#clock.textContent = new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }); };
+    tick();
+    const timer = setInterval(tick, 15000);
+    this.#off.push(() => clearInterval(timer));
+    this.#fit();
+    this.#sync();
+  }
+  disconnectedCallback() { for (const f of this.#off.splice(0)) f(); }
+
+  /** Open a site page as an app: a LINKS href, a #/scene hash, #text, or a path from the site root (miners/). */
+  open(id, from = this.#iconFor(id)) {
+    const url = new URL(root);
+    url.searchParams.set('view', 'phone');
+    if (id.startsWith('#')) url.hash = id; else url.searchParams.set('open', id);
+    if (url.href !== location.href) history.pushState(null, '', url);
+    this.#show(id, from);
+  }
+
+  close() {
+    if (this.#openId === null) return;
+    const url = new URL(root);
+    url.searchParams.set('view', 'phone');
+    history.pushState(null, '', url);
+    this.#hide();
+  }
+
+  #build() {
+    const s = this.attachShadow({ mode: 'open' });
+    this.#s = s;
+    this.#clock = el('span');
+    this.#pages = el('div', { className: 'pages' });
+    this.#dots = el('div', { className: 'dots' });
+    this.#dock = el('div', { className: 'dock' });
+    this.#dock.setAttribute('aria-label', 'Dock');
+    this.#panel = el('div', { className: 'panel', hidden: true });
+    this.#frame = el('iframe', { title: 'App' });
+    const home = el('button', { className: 'home', type: 'button' });
+    home.setAttribute('aria-label', 'Home');
+    this.#app = el('div', { className: 'app', hidden: true }, this.#frame, home);
+    this.#app.setAttribute('role', 'dialog');
+    const status = el('div', { className: 'status' }, this.#clock, el('span', { className: 'tools' }));
+    s.append(el('style', { textContent: STYLE }), el('div', { className: 'phone' }, el('div', { className: 'screen' }, status, this.#pages, this.#dots, this.#dock, this.#panel, this.#app)));
+
+    // Home bar: tap, or swipe up from it.
+    home.addEventListener('click', () => this.close());
+    home.addEventListener('pointerdown', (e) => {
+      home.setPointerCapture(e.pointerId);
+      const y = e.clientY;
+      home.addEventListener('pointerup', (u) => { if (y - u.clientY > 40) this.close(); }, { once: true });
+    });
+    this.#pages.addEventListener('scroll', () => this.#markDot(), { passive: true });
+    this.#panel.addEventListener('click', (e) => { if (e.target === this.#panel) this.#closeFolder(); });
+    s.addEventListener('click', (e) => this.#tap(e));
+    this.#render();
+  }
+
+  // ---- rendering ----
+
+  #render() {
+    const page = this.#page();
+    this.#pages.replaceChildren(...this.#layout.pages.map((items, p) => {
+      const g = el('div', { className: 'page' }, ...items.map((it, index) => this.#icon(it, { where: 'page', page: p, index })));
+      g.setAttribute('aria-label', `Page ${p + 1} of ${this.#layout.pages.length}`);
+      return g;
+    }));
+    this.#dock.replaceChildren(...this.#layout.dock.map((it, index) => this.#icon(it, { where: 'dock', index })));
+    this.#dots.replaceChildren(...this.#layout.pages.map((_, p) => {
+      const b = el('button', { type: 'button' });
+      b.setAttribute('aria-label', `Page ${p + 1}`);
+      b.addEventListener('click', () => this.#goPage(p));
+      return b;
+    }));
+    this.#goPage(Math.min(page, this.#layout.pages.length - 1), 'instant');
+    if (this.#folderAt) this.#renderFolder();
+  }
+
+  #icon(item, slot) {
+    const label = el('span', { className: 'label' });
+    let node;
+    if (typeof item === 'string') {
+      const app = APPS.get(item);
+      label.textContent = app.label;
+      node = el('a', { className: 'icon', href: this.#shareUrl(item) }, el('span', { className: 'tile', textContent: app.glyph, style: `background:${app.colour}` }), label);
+      node.dataset.id = item;
+    } else {
+      label.textContent = item.folder;
+      node = el('button', { className: 'icon folder', type: 'button' }, el('span', { className: 'tile' }, ...item.apps.slice(0, 9).map((id) => el('span', { textContent: glyphOf(id) }))), label);
+      node.dataset.folder = '';
+    }
+    node.setAttribute('aria-label', label.textContent);
+    node.setAttribute('draggable', 'false');
+    Object.assign(node.dataset, { where: slot.where, index: String(slot.index) }, slot.where === 'page' ? { page: String(slot.page) } : {});
+    return node;
+  }
+
+  #shareUrl(id) {
+    const url = new URL(root);
+    url.searchParams.set('view', 'phone');
+    if (id.startsWith('#')) url.hash = id; else url.searchParams.set('open', id);
+    return url.href;
+  }
+
+  #page() { return this.#pages.clientWidth ? Math.round(this.#pages.scrollLeft / this.#pages.clientWidth) : 0; }
+  #goPage(p, behavior = reduced.matches ? 'instant' : 'smooth') { this.#pages.scrollTo({ left: p * this.#pages.clientWidth, behavior }); this.#markDot(p); }
+  #markDot(p = this.#page()) { [...this.#dots.children].forEach((d, i) => d.toggleAttribute('aria-current', i === p)); }
+
+  // Wide screens: the phone in a frame, scaled down to fit the window. Narrow screens: the phone fills it.
+  #fit() {
+    const top = this.getBoundingClientRect().top + scrollY;
+    const phone = this.#s.querySelector('.phone');
+    if (narrow.matches) { phone.style.transform = ''; this.style.height = `${innerHeight - top}px`; return; }
+    const k = Math.min(1, (innerHeight - top - 32) / FRAME_H, (innerWidth - 32) / FRAME_W);
+    phone.style.transform = `scale(${k})`;
+    this.style.height = `${FRAME_H * k + 32}px`;
+  }
+
+  // ---- taps ----
+
+  #tap(e) {
+    const icon = e.target.closest('.icon');
+    if (!icon || e.metaKey || e.ctrlKey || e.shiftKey) return;
+    e.preventDefault();
+    if (icon.dataset.id) this.open(icon.dataset.id, icon);
+    else this.#openFolder(this.#slotOf(icon), icon);
+  }
+
+  #slotOf(node) {
+    const index = Number(node.dataset.index);
+    return node.dataset.where === 'dock' ? { where: 'dock', index } : { where: 'page', page: Number(node.dataset.page), index };
+  }
+  #at(slot) { return (slot.where === 'dock' ? this.#layout.dock : this.#layout.pages[slot.page])?.[slot.index]; }
+
+  #iconFor(id) {
+    const direct = this.#s?.querySelector(`.icon[data-id="${CSS.escape(id)}"]:not(.panel *)`);
+    if (direct) return direct;
+    return [...(this.#s?.querySelectorAll('.icon.folder') ?? [])].find((f) => this.#at(this.#slotOf(f))?.apps?.includes(id)) ?? null;
+  }
+
+  #escape() {
+    if (this.#openId !== null) this.close();
+    else if (this.#folderAt) this.#closeFolder();
+  }
+
+  // ---- folders ----
+
+  #openFolder(slot) {
+    this.#folderAt = slot;
+    this.#renderFolder();
+    this.#panel.hidden = false;
+    this.#panel.querySelector('.icon')?.focus();
+  }
+
+  #renderFolder() {
+    const f = this.#at(this.#folderAt);
+    if (!f || typeof f === 'string') { this.#closeFolder(); return; }
+    const grid = el('div', { className: 'grid' }, ...f.apps.map((id, index) => {
+      const n = this.#icon(id, this.#folderAt);
+      n.dataset.inFolder = String(index);
+      return n;
+    }));
+    const title = el('h2', { textContent: f.folder });
+    this.#panel.replaceChildren(el('div', { className: 'box' }, title, grid));
+  }
+
+  #closeFolder() {
+    if (!this.#folderAt) return;
+    const at = this.#folderAt;
+    this.#folderAt = null;
+    this.#panel.hidden = true;
+    this.#panel.replaceChildren();
+    this.#s.querySelector(`.icon.folder[data-where="${at.where}"][data-index="${at.index}"]${at.where === 'page' ? `[data-page="${at.page}"]` : ''}`)?.focus();
+  }
+
+  // ---- apps ----
+
+  #sync() {
+    const u = new URL(location.href);
+    const id = u.searchParams.get('open') || (u.hash.startsWith('#/') || u.hash === '#text' ? u.hash : null);
+    if (id) this.#show(id, this.#iconFor(id)); else this.#hide();
+  }
+
+  #show(id, from) {
+    if (this.#openId === id) return;
+    this.#closeFolder();
+    const src = id.startsWith('#') ? new URL('./' + id, root) : new URL(id, root);
+    src.searchParams.set('view', 'app');
+    this.#openId = id;
+    this.#opener = from ?? null;
+    this.#frame.src = src.href;
+    this.#frame.title = APPS.get(id)?.label ?? 'App';
+    this.#app.hidden = false;
+    this.#setInert(true);
+    this.#zoom(false);
+    this.#frame.focus();
+  }
+
+  #hide() {
+    if (this.#openId === null) return;
+    this.#openId = null;
+    this.#setInert(false);
+    this.#zoom(true).then(() => {
+      if (this.#openId !== null) return; // reopened meanwhile
+      this.#app.hidden = true;
+      this.#frame.src = 'about:blank';
+    });
+    this.#opener?.focus();
+  }
+
+  #setInert(on) { for (const n of this.#s.querySelectorAll('.status, .pages, .dots, .dock')) n.inert = on; }
+
+  // The app grows out of its icon and shrinks back into it.
+  #zoom(back) {
+    if (reduced.matches) return Promise.resolve();
+    const screen = this.#s.querySelector('.screen').getBoundingClientRect();
+    const r = this.#opener?.isConnected ? this.#opener.querySelector('.tile').getBoundingClientRect() : null;
+    const k = screen.width / (this.#s.querySelector('.screen').offsetWidth || screen.width); // the frame's scale
+    const x = r ? (r.left + r.width / 2 - screen.left) / k : screen.width / 2 / k;
+    const y = r ? (r.top + r.height / 2 - screen.top) / k : screen.height / 2 / k;
+    const small = { transform: 'scale(0.1)', opacity: 0, borderRadius: '120px' }, full = { transform: 'scale(1)', opacity: 1, borderRadius: '0px' };
+    this.#app.style.transformOrigin = `${x}px ${y}px`;
+    return this.#app.animate(back ? [full, small] : [small, full], { duration: 320, easing: 'cubic-bezier(.3,.7,.2,1)' }).finished.catch(() => {});
+  }
+}
+
+customElements.define('phone-home', PhoneHome);
