@@ -18,7 +18,7 @@ const NANO = '/nano-host.js'; // loads the games' modules; the import map is in 
 
 export const views: Record<string, { app?: AppView }> = {
   veecee: { app: { look: 'icons' } },
-  'miners/': { app: { element: 'nano-host', module: NANO, title: 'Miners game', attrs: { src: 'https://aaronp.github.io/last-orders/nano.json', pod: 'game', attrs: '{"pub":"miners"}' } } },
-  'veecee/': { app: { element: 'nano-host', module: NANO, title: 'VeeCee game', attrs: { src: 'https://aaronp.github.io/last-orders/nano.json', pod: 'game', attrs: '{"pub":"veecee"}' } } },
+  'miners/': { app: { element: 'nano-host', module: NANO, title: 'Miners game', attrs: { src: 'https://aaronp.github.io/last-orders/nano.json', pod: 'last-orders', attrs: '{"pub":"miners"}' } } },
+  'veecee/': { app: { element: 'nano-host', module: NANO, title: 'VeeCee game', attrs: { src: 'https://aaronp.github.io/last-orders/nano.json', pod: 'last-orders', attrs: '{"pub":"veecee"}' } } },
   'pump-track/': { app: { element: 'nano-host', module: NANO, title: 'Pump track game', attrs: { src: 'https://aaronp.github.io/pump-track/nano.json', pod: 'pump-track' } } },
 };
