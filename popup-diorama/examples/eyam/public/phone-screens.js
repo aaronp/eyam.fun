@@ -10,7 +10,6 @@ export const SCREEN_STYLE = `
 .body p, .body li { font-size: 15px; line-height: 1.5; color: #d9d4c6; }
 .body > p, .body > ul:not(.places):not(.spreads) { margin: 0 18px 10px; }
 .body .summary { font-size: 16px; color: #f3ead7; }
-.body .hint { color: #e8b04a; font-weight: 600; }
 .body a { color: #e8b04a; }
 .front { position: relative; margin: 0; overflow: hidden; }
 .front div { position: absolute; }
@@ -19,7 +18,7 @@ export const SCREEN_STYLE = `
 .places li + li, .spreads li + li { border-top: 1px solid #f3ead71a; }
 .places button, .spreads button { display: flex; align-items: center; gap: 12px; width: 100%; padding: 13px 14px; border: 0; background: none; color: inherit; font: 600 15px "Figtree", system-ui, sans-serif; text-align: left; cursor: pointer; }
 .places button:active, .spreads button:active { background: #f3ead71a; }
-.places .label, .spreads .label { flex: 1; }
+.places .label, .spreads .label { flex: 1; max-width: none; white-space: normal; font-size: 15px; text-shadow: none; } /* not the home screen's icon labels */
 .places .chev, .spreads .chev { color: #b9c2b4; }
 .grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 18px 4px; padding: 12px; }
 .grid .icon { display: flex; flex-direction: column; align-items: center; gap: 5px; border: 0; background: none; color: inherit; font: inherit; cursor: pointer; padding: 0; }
@@ -60,7 +59,7 @@ function page(body, site, screen, onItem) {
   const front = frontView(site.book, scene);
   if (front) body.append(front);
   body.append(el('h1', { textContent: scene.title }), el('p', { className: 'summary', textContent: scene.summary }));
-  if (scene.hint) body.append(el('p', { className: 'hint', textContent: scene.hint }));
+  // No hint: it describes the book's gestures (pull the tab, push the lever), which the phone doesn't have.
   const items = itemsFor(site, screen);
   if (items.length) body.append(el('h2', { textContent: 'Places here' }), rows('places', items, onItem));
   body.append(...blocks(scene.body ?? []));

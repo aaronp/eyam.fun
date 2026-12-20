@@ -1,8 +1,14 @@
-// <phone-home>: the site as a phone home screen. Apps are the site's LINKS; tapping one opens its page inside the phone
-// in a frame (?view=app), with a home bar to come back. Pages swipe sideways; the layout is the visitor's own (localStorage).
-// The URL says what is open: a #/scene hash, or ?open=<path> for other pages, so links, Back and reloads all work.
+// <phone-home>: the site as a phone home screen. Apps are the site's LINKS; tapping one opens it as a stack of app
+// screens drawn from the book (phone-screens.js), with a top bar, breadcrumbs and a home bar. Home-screen pages swipe
+// sideways; the layout is the visitor's own (localStorage).
+// The URL says what is open (#/route for scenes, ?open= for other pages: see phone-nav.js), and every screen the phone
+// pushes is one history entry whose state is { phone: depth, back: title of the screen behind, panel? }. So ‹ is always
+// history.back(), ✕ is history.go(-depth), and the browser's Back and reloads agree with what is on screen.
+// main.ts sets .site = { book, views, outline, decode } (Phone view only); until then no app can open.
 import { LINKS } from './site-nav.js';
 import * as L from './phone-layout.js';
+import { slugOf, stackFromUrl, titleOf, urlFor } from './phone-nav.js';
+import { renderScreen, SCREEN_STYLE } from './phone-screens.js';
 
 const root = new URL('./', import.meta.url);
 const APPS = new Map(LINKS.map(([label, id, glyph, colour]) => [id, { label, glyph, colour }]));
@@ -44,7 +50,20 @@ const STYLE = `
 .panel input { border-bottom: 1px solid #f3ead766; }
 .panel .grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 18px 8px; padding: 22px 12px; border-radius: 32px; background: #f3ead726; }
 .app { position: absolute; inset: 0; z-index: 10; background: #1f2a25; }
-.app iframe { width: 100%; height: 100%; border: 0; display: block; }
+.app { display: flex; flex-direction: column; font-family: "Figtree", system-ui, sans-serif; }
+.bar { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 6px; padding: 14px 10px 8px; flex: none; border-bottom: 1px solid #f3ead71a; }
+.bar h1 { margin: 0; font: 650 16px "Figtree", system-ui, sans-serif; max-width: 180px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-align: center; }
+.bar button { font: 600 15px "Figtree", system-ui, sans-serif; color: #e8b04a; background: none; border: 0; padding: 6px; cursor: pointer; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bar .back { justify-self: start; max-width: 100%; }
+.bar .back[hidden] { display: block; visibility: hidden; }
+.bar .x { justify-self: end; font-size: 18px; color: #f3ead7; }
+.crumbs { display: flex; gap: 4px; padding: 4px 14px 6px; font-size: 12.5px; color: #b9c2b4; overflow-x: auto; scrollbar-width: none; white-space: nowrap; flex: none; }
+.crumbs[hidden] { display: none; }
+.crumbs button { font: inherit; color: #e8b04a; background: none; border: 0; padding: 0; cursor: pointer; }
+.crumbs span { color: #f3ead7; }
+.stage { position: relative; flex: 1; overflow: hidden; touch-action: pan-y; }
+.view { position: absolute; inset: 0; overflow-y: auto; overscroll-behavior: contain; background: #1f2a25; }
+.view:has(.fill) { overflow: hidden; }
 .home { position: absolute; left: 50%; bottom: 0; translate: -50% 0; width: 160px; height: 26px; border: 0; background: none; cursor: pointer; touch-action: none; }
 .editing .icon { touch-action: none; }
 .editing .tile { animation: jiggle .28s ease-in-out infinite alternate; }
@@ -60,21 +79,23 @@ const STYLE = `
 `;
 
 const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
-// The frame URL for an app id, or null if it isn't a page of this site (?open= comes from the URL, so from anyone).
-const appSrc = (id) => {
-  const url = globalThis.eyamView.siteUrl(id.startsWith('#') ? './' + id : id, root.href);
-  url?.searchParams.set('view', 'app');
-  return url;
-};
+const home = () => { const u = new URL(root); u.searchParams.set('view', 'phone'); return u.href; };
+// The URL an app id (a LINKS href: #/route, #text, or a page path) opens at.
+const urlOf = (id) => { const u = new URL(home()); if (id.startsWith('#')) u.hash = id; else u.searchParams.set('open', id); return u.href; };
+const keyOf = (s) => JSON.stringify(s);
+const SLIDE = 280;
 const glyphOf = (id) => APPS.get(id)?.glyph ?? '📍';
 
 class PhoneHome extends HTMLElement {
   #layout = L.load(localStorage, IDS);
-  #openId = null;
+  #site = null;
+  #stack = []; // what the app shows: [{ key, screen, node }], bottom first; empty when no app is open
+  #busy = Promise.resolve(); // screen changes run one at a time, in order
+  #swipe = null; // an edge swipe in progress: { x, dx, id }
   #opener = null; // the icon an app opened from, for the zoom back and for focus
   #folderAt = null; // the slot of the folder whose panel is open
   #off = [];
-  #s; #screen; #pages; #dots; #dock; #panel; #app; #frame; #clock; #tools;
+  #s; #screen; #pages; #dots; #dock; #panel; #app; #clock; #tools; #stage; #title; #back; #crumbs;
   #editing = false;
   #press = null; // a pointer down on an icon: { id, x, y, icon, timer }
   #drag = null; // an icon being dragged: { icon, from, inFolder, ghost, dx, dy, k, target, edge }
@@ -97,24 +118,26 @@ class PhoneHome extends HTMLElement {
   }
   disconnectedCallback() { for (const f of this.#off.splice(0)) f(); }
 
-  /** Open a site page as an app: a LINKS href, a #/scene hash, #text, or a path from the site root (miners/). */
+  /** The book and the views, from main.ts. Apps can open once this is set. */
+  set site(site) { this.#site = site; if (this.shadowRoot) this.#sync(); }
+  get site() { return this.#site; }
+
+  /** Open an app: a LINKS href (#/route, #text), a page path (miners/) or a views slug. Each level gets a history entry. */
   open(id, from = this.#iconFor(id)) {
-    if (!appSrc(id)) return;
-    const url = new URL(root);
-    url.searchParams.set('view', 'phone');
-    if (id.startsWith('#')) url.hash = id; else url.searchParams.set('open', id);
-    if (url.href !== location.href) history.pushState({ phoneApp: true }, '', url);
-    this.#show(id, from);
+    if (!this.#site) return;
+    const r = stackFromUrl(this.#site, urlOf(id), root.href);
+    if (!r.ok || !r.screens.length) { console.warn(`phone: can't open "${id}": ${r.ok ? 'nothing to show' : r.reason}`); return; }
+    this.#opener = from ?? null;
+    this.#pushLevels(r.screens, history.state?.phone ?? 0, this.#topTitle());
+    this.#sync();
   }
 
+  /** Back to the home screen: undo every entry the app pushed (or, if a link opened it, add a home entry). */
   close() {
-    if (this.#openId === null) return;
-    // Opened from the home screen: step back to it, so Back doesn't reopen the app. Opened by a link: go home.
-    if (history.state?.phoneApp) { history.back(); return; }
-    const url = new URL(root);
-    url.searchParams.set('view', 'phone');
-    history.pushState(null, '', url);
-    this.#hide();
+    if (!this.#stack.length) return;
+    const depth = history.state?.phone;
+    if (depth) history.go(-depth);
+    else { history.pushState(null, '', home()); this.#sync(); }
   }
 
   #build() {
@@ -126,14 +149,28 @@ class PhoneHome extends HTMLElement {
     this.#dock = el('div', { className: 'dock' });
     this.#dock.setAttribute('aria-label', 'Dock');
     this.#panel = el('div', { className: 'panel', hidden: true });
-    const home = el('button', { className: 'home', type: 'button' });
+    const home = el('button', { className: 'home', type: 'button' }); // the home bar
     home.setAttribute('aria-label', 'Home');
-    this.#app = el('div', { className: 'app', hidden: true }, home);
+    this.#back = el('button', { type: 'button', className: 'back', hidden: true });
+    this.#title = el('h1');
+    const x = el('button', { type: 'button', className: 'x', textContent: '✕' });
+    x.setAttribute('aria-label', 'Close');
+    this.#crumbs = el('nav', { className: 'crumbs', hidden: true });
+    this.#crumbs.setAttribute('aria-label', 'Breadcrumbs');
+    this.#stage = el('div', { className: 'stage' });
+    this.#app = el('div', { className: 'app', hidden: true }, el('div', { className: 'bar' }, this.#back, this.#title, x), this.#crumbs, this.#stage, home);
+    this.#back.addEventListener('click', () => history.back());
+    x.addEventListener('click', () => this.close());
+    this.#app.addEventListener('click', (e) => this.#appLink(e));
+    this.#stage.addEventListener('pointerdown', (e) => this.#swipeStart(e));
+    this.#stage.addEventListener('pointermove', (e) => this.#swipeMove(e));
+    this.#stage.addEventListener('pointerup', (e) => this.#swipeEnd(e));
+    this.#stage.addEventListener('pointercancel', (e) => this.#swipeEnd(e, true));
     this.#app.setAttribute('role', 'dialog');
     this.#tools = el('span', { className: 'tools' });
     const status = el('div', { className: 'status' }, this.#clock, this.#tools);
     this.#screen = el('div', { className: 'screen' }, status, this.#pages, this.#dots, this.#dock, this.#panel, this.#app);
-    s.append(el('style', { textContent: STYLE }), el('div', { className: 'phone' }, this.#screen));
+    s.append(el('style', { textContent: STYLE + SCREEN_STYLE }), el('div', { className: 'phone' }, this.#screen));
 
     // Home bar: tap, or swipe up from it.
     home.addEventListener('click', () => this.close());
@@ -222,6 +259,7 @@ class PhoneHome extends HTMLElement {
   // ---- taps ----
 
   #tap(e) {
+    if (e.target.closest('.app')) return; // the open app handles its own taps
     const icon = e.target.closest('.icon');
     if (this.#editing && !icon && e.target.closest('.pages, .dock')) { this.#setEditing(false); return; } // tap on the wallpaper
     if (!icon || e.metaKey || e.ctrlKey || e.shiftKey) return;
@@ -258,7 +296,7 @@ class PhoneHome extends HTMLElement {
 
   // Hold still on an icon for 500ms to start jiggling; in jiggle mode, moving 8px picks the icon up.
   #down(e) {
-    const icon = e.target.closest('.icon');
+    const icon = e.target.closest('.icon:not(.app *)');
     if (!icon || e.button || this.#drag) return;
     const press = { x: e.clientX, y: e.clientY, icon, id: e.pointerId, timer: 0 };
     if (!this.#editing) press.timer = setTimeout(() => { this.#setEditing(true); press.icon = this.#same(icon) ?? icon; }, 500);
@@ -380,7 +418,7 @@ class PhoneHome extends HTMLElement {
   #key(e) {
     const icon = e.target.closest?.('.icon');
     const step = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -4, ArrowDown: 4 }[e.key];
-    if (!this.#editing || !icon || !step || icon.dataset.inFolder !== undefined) return;
+    if (!this.#editing || !icon || !step || icon.dataset.inFolder !== undefined || icon.closest('.app')) return;
     e.preventDefault();
     const from = this.#slotOf(icon);
     const size = (from.where === 'dock' ? this.#layout.dock : this.#layout.pages[from.page]).length;
@@ -405,7 +443,7 @@ class PhoneHome extends HTMLElement {
 
   #escape() {
     if (this.#drag) this.#cancelDrag();
-    else if (this.#openId !== null) this.close();
+    else if (this.#stack.length) history.back();
     else if (this.#folderAt) this.#closeFolder();
     else this.#setEditing(false);
   }
@@ -447,44 +485,175 @@ class PhoneHome extends HTMLElement {
 
   // ---- apps ----
 
-  #sync() {
-    const u = new URL(location.href);
-    const id = u.searchParams.get('open') || (u.hash.startsWith('#/') || u.hash === '#text' ? u.hash : null);
-    if (id) this.#show(id, this.#iconFor(id)); else this.#hide();
+  // Push a history entry per screen, from level base+1 up. `back` is the title of the screen behind the first one.
+  #pushLevels(screens, base, back) {
+    screens.forEach((_, i) => {
+      history.pushState({ phone: base + i + 1, back }, '', urlFor(root.href, screens.slice(0, i + 1)));
+      back = titleOf(this.#site, screens[i]);
+    });
   }
 
-  #show(id, from) {
-    if (this.#openId === id) return;
+  #topTitle() { const top = this.#stack.at(-1); return top ? titleOf(this.#site, top.screen) : null; }
+
+  // Make the screen match the URL (and history.state): called on load, popstate, hashchange and after every push.
+  #sync() {
+    if (!this.#site) return;
+    this.#busy = this.#busy.then(() => this.#apply()).catch((e) => console.error('phone:', e));
+  }
+
+  async #apply() {
+    const r = stackFromUrl(this.#site, location.href, root.href);
+    let screens = r.ok ? r.screens : [];
+    if (!r.ok) { console.warn(`phone: ${r.reason}`); history.replaceState(null, '', home()); }
+    // Arrived by a link or a reload of an entry we didn't push: rebuild the levels, so Back walks down through them.
+    if (screens.length && !history.state?.phone) {
+      history.replaceState(null, '', home());
+      this.#opener = this.#iconFor(this.#appIdOf(screens));
+      this.#pushLevels(screens, 0, null);
+    }
+    if (history.state?.panel) screens = [...screens, { type: 'panel', id: history.state.panel }];
+    await this.#showStack(screens);
+    this.#swipe = null;
+  }
+
+  // The home-screen app a stack belongs to, for the zoom from its icon.
+  #appIdOf(screens) {
+    const s = screens[0];
+    return s.type === 'scene' ? '#' + screens.findLast((x) => x.type === 'scene').route : s.type === 'outline' ? '#text' : s.slug;
+  }
+
+  async #showStack(screens) {
+    const keys = screens.map(keyOf), old = this.#stack;
+    let same = 0;
+    while (same < old.length && same < keys.length && old[same].key === keys[same]) same++;
+    if (same === old.length && same === keys.length) { this.#bar(); return; }
+    if (!screens.length) { await this.#hide(); return; }
+
+    const wasOpen = old.length > 0;
+    const top = screens.length - 1;
+    const node = (same > top && old[top].node) || await this.#view(screens[top]); // levels below a deep link were never drawn
+    this.#stack = screens.map((screen, i) => ({ key: keys[i], screen, node: i < same ? old[i].node : i === top ? node : null }));
+    const leaving = old.at(-1)?.node;
+    this.#bar();
+    if (!wasOpen) { this.#stage.replaceChildren(node); await this.#show(); return; }
+    const kind = keys.length > old.length && same === old.length ? 'push' : keys.length < old.length && same === keys.length ? 'pop' : 'swap';
+    await this.#transition(leaving, node, kind);
+  }
+
+  async #view(screen) {
+    const body = await renderScreen(this.#site, screen, { root: root.href, onItem: (item) => this.#item(item) });
+    return el('section', { className: 'view' }, body);
+  }
+
+  // A place, panel or page chosen on a screen.
+  #item(item) {
+    if (item.mode === 'external') { window.open(item.to.href, '_blank', 'noopener'); return; }
+    const depth = history.state?.phone ?? 0, here = this.#stack.map((x) => x.screen).filter((x) => x.type !== 'panel');
+    if (item.mode === 'replace') history.replaceState(history.state, '', urlFor(root.href, [item.to]));
+    else if (item.to.type === 'panel') history.pushState({ phone: depth + 1, back: this.#topTitle(), panel: item.to.id }, '', location.href);
+    else history.pushState({ phone: depth + 1, back: this.#topTitle() }, '', urlFor(root.href, [...here, item.to]));
+    this.#sync();
+  }
+
+  // Links inside an app. A page of this site opens as the next screen; the text version's #/route links start that
+  // place as the app, in place of this one. Other sites open in a new tab (as their links say).
+  #appLink(e) {
+    const a = e.target.closest('a[href]');
+    if (!a || !this.#site || a.target === '_blank' || e.metaKey || e.ctrlKey || e.shiftKey) return;
+    const slug = slugOf(a.getAttribute('href'), root.href);
+    if (slug === null) return;
+    e.preventDefault();
+    if (!slug.startsWith('#')) { this.#item({ to: { type: 'slug', slug }, mode: 'push' }); return; }
+    const r = stackFromUrl(this.#site, urlOf(a.getAttribute('href')), root.href);
+    if (!r.ok || !r.screens.length) return;
+    const base = (history.state?.phone ?? 1) - 1, back = history.state?.back ?? null;
+    history.replaceState({ phone: base + 1, back }, '', urlFor(root.href, r.screens.slice(0, 1)));
+    this.#pushLevels(r.screens.slice(1), base + 1, titleOf(this.#site, r.screens[0]));
+    this.#sync();
+  }
+
+  // The top bar: ‹ the screen behind (none on an app's first screen), the title, and crumbs when 3 or more deep.
+  #bar() {
+    const screens = this.#stack.map((x) => x.screen), depth = history.state?.phone ?? 0;
+    this.#title.textContent = screens.length ? titleOf(this.#site, screens.at(-1)) : '';
+    const back = depth > 1 ? history.state?.back : null;
+    this.#back.hidden = !back;
+    this.#back.textContent = back ? `‹ ${back}` : '';
+    this.#back.setAttribute('aria-label', back ? `Back to ${back}` : 'Back');
+    // Crumbs only when each screen is its own history entry, so a crumb can step back to it exactly.
+    const show = screens.length >= 3 && screens.length === depth;
+    this.#crumbs.hidden = !show;
+    this.#crumbs.replaceChildren(...(show ? screens.flatMap((sc, i) => {
+      const t = titleOf(this.#site, sc);
+      if (i === screens.length - 1) return [el('span', { textContent: t })];
+      const b = el('button', { type: 'button', textContent: t });
+      b.addEventListener('click', () => history.go(-(screens.length - 1 - i)));
+      return [b, document.createTextNode(' › ')];
+    }) : []));
+  }
+
+  // Slide screens like an app: a new one in from the right, a closed one out to the right; anything else crossfades.
+  async #transition(from, to, kind) {
+    const offset = this.#swipe?.released ?? 0; // a released edge swipe: carry on from where the finger let go
+    this.#swipe = null;
+    if (from === to) return;
+    this.#stage.append(to);
+    if (kind === 'pop') this.#stage.append(from); // the leaving screen stays on top as it slides away
+    if (!reduced.matches && from) {
+      const w = this.#stage.offsetWidth, opts = { duration: SLIDE, easing: 'cubic-bezier(.3,.7,.2,1)' };
+      const moves = kind === 'push' ? [[to, [`${w}px 0`, '0 0']], [from, ['0 0', `${-w * 0.3}px 0`]]]
+        : kind === 'pop' ? [[from, [`${offset}px 0`, `${w}px 0`]], [to, [`${-w * 0.3 + offset * 0.3}px 0`, '0 0']]]
+        : [[to, null], [from, null]];
+      await Promise.all(moves.map(([n, t]) => n.animate(t ? { translate: t } : { opacity: n === to ? [0, 1] : [1, 0] }, opts).finished.catch(() => {})));
+    }
+    from?.remove();
+    to.style.translate = '';
+    to.querySelector('h1, button, a')?.focus({ preventScroll: true });
+  }
+
+  async #show() {
+    this.#setEditing(false);
     this.#closeFolder();
-    const src = appSrc(id);
-    if (!src) { this.#hide(); return; }
-    this.#openId = id;
-    this.#opener = from ?? null;
-    // A new frame each time: changing one frame's src adds entries to the page's Back history.
-    this.#frame?.remove();
-    this.#frame = el('iframe', { title: APPS.get(id)?.label ?? 'App', src: src.href });
-    // Keys inside the app reach the app's own document, so listen there for Escape (same origin).
-    this.#frame.addEventListener('load', (e) => {
-      e.target.contentWindow?.addEventListener('keydown', (k) => { if (k.key === 'Escape') this.close(); });
-    });
-    this.#app.prepend(this.#frame);
     this.#app.hidden = false;
     this.#setInert(true);
-    this.#zoom(false);
-    this.#frame.focus();
+    await this.#zoom(false);
+    this.#back.hidden ? this.#app.querySelector('.x').focus() : this.#back.focus();
   }
 
-  #hide() {
-    if (this.#openId === null) return;
-    this.#openId = null;
+  async #hide() {
+    this.#stack = [];
     this.#setInert(false);
-    this.#zoom(true).then(() => {
-      if (this.#openId !== null) return; // reopened meanwhile
-      this.#app.hidden = true;
-      this.#frame?.remove();
-      this.#frame = null;
-    });
+    await this.#zoom(true);
+    if (this.#stack.length) return; // reopened meanwhile
+    this.#app.hidden = true;
+    this.#stage.replaceChildren(); // unmounts any game
     this.#opener?.focus();
+  }
+
+  // ---- edge swipe: from the left edge, drag the screen right; past 35% of the width goes back ----
+
+  #swipeStart(e) {
+    const r = this.#stage.getBoundingClientRect(), k = r.width / this.#stage.offsetWidth;
+    if (e.clientX - r.left > 20 * k || this.#swipe || !this.#stack.length) return;
+    this.#swipe = { x: e.clientX, dx: 0, id: e.pointerId, k, released: 0 };
+    this.#stage.setPointerCapture(e.pointerId);
+  }
+
+  #swipeMove(e) {
+    const sw = this.#swipe;
+    if (!sw || e.pointerId !== sw.id || sw.done) return;
+    sw.dx = Math.max(0, (e.clientX - sw.x) / sw.k);
+    this.#stack.at(-1).node.style.translate = `${sw.dx}px 0`;
+  }
+
+  #swipeEnd(e, cancelled = false) {
+    const sw = this.#swipe;
+    if (!sw || e.pointerId !== sw.id || sw.done) return;
+    sw.done = true;
+    const node = this.#stack.at(-1).node;
+    if (!cancelled && sw.dx > this.#stage.offsetWidth * 0.35) { sw.released = sw.dx; node.style.translate = ''; history.back(); return; }
+    node.animate({ translate: [`${sw.dx}px 0`, '0 0'] }, { duration: reduced.matches ? 0 : 180 }).finished.catch(() => {}).then(() => { node.style.translate = ''; });
+    this.#swipe = null;
   }
 
   #setInert(on) { for (const n of this.#s.querySelectorAll('.status, .pages, .dots, .dock')) n.inert = on; }
