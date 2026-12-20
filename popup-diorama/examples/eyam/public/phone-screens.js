@@ -123,15 +123,17 @@ function blocks(list) {
 // A page's own view: a web component (its module loaded first) or a framed page. Without one, a site page is framed.
 async function mountView(body, view, slug, root) {
   if ('element' in view) {
-    if (view.module) {
-      // A root-relative module is the site's own: resolve it under the site root, wherever the site is hosted.
-      const url = view.module.startsWith('/') ? new URL('.' + view.module, root) : new URL(view.module, root);
-      try { await import(/* @vite-ignore */ url.href); } catch (e) {
-        body.append(el('p', { className: 'error', textContent: `Couldn't load this app: ${e.message}` }));
-        return body;
-      }
-    }
-    body.append(el('div', { className: 'mount' }, withAttrs(document.createElement(view.element), view.attrs ?? {})));
+    const mount = () => el('div', { className: 'mount' }, withAttrs(document.createElement(view.element), view.attrs ?? {}));
+    if (!view.module) { body.append(mount()); return body; }
+    // Show the screen now and the app when its module arrives: a module that hangs mustn't hold up the phone.
+    // A root-relative module is the site's own: resolve it under the site root, wherever the site is hosted.
+    const url = view.module.startsWith('/') ? new URL('.' + view.module, root) : new URL(view.module, root);
+    const waiting = el('p', { className: 'empty', textContent: 'Loading…' });
+    body.append(waiting);
+    import(/* @vite-ignore */ url.href).then(
+      () => waiting.replaceWith(mount()),
+      (e) => waiting.replaceWith(el('p', { className: 'error', textContent: `Couldn't load this app: ${e.message}` })),
+    );
     return body;
   }
   const src = 'src' in view ? new URL(view.src, root) : globalThis.eyamView.siteUrl(slug, root);

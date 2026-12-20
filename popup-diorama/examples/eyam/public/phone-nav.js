@@ -19,10 +19,14 @@ export function stackFromUrl(site, url, root) {
   const u = new URL(url), screens = [];
   if (u.hash === '#text') screens.push({ type: 'outline' });
   else if (u.hash.startsWith('#/')) {
-    const r = site.decode(u.hash.slice(1));
+    let r, ids;
+    try {
+      r = site.decode(u.hash.slice(1));
+      ids = u.hash.slice(2).split('/').filter(Boolean).map(decodeURIComponent);
+    } catch (e) { return { ok: false, reason: `the route "${u.hash}" can't be read (${e.message})` }; }
     if (!r.ok) return { ok: false, reason: r.reason };
     let route = '';
-    for (const id of u.hash.slice(2).split('/').filter(Boolean).map(decodeURIComponent)) {
+    for (const id of ids) {
       route += '/' + id;
       screens.push({ type: 'scene', id, route });
     }
@@ -95,7 +99,9 @@ function extraFor(site, slug) {
 }
 
 // A slug the phone may open: configured, a launcher's extra app, or a page of this site.
+// Not the book page itself (that would put the book inside the phone), and not a scene id: scenes go in the hash.
 function knownSlug(site, slug, root) {
   if (slug.includes(':')) return !!extraFor(site, slug);
-  return !!site.views[slug] || !!globalThis.eyamView.siteUrl(slug, root);
+  if (slug === '' || slug === 'index.html' || site.book.hasScene(slug)) return false;
+  return Object.hasOwn(site.views, slug) || !!globalThis.eyamView.siteUrl(slug, root);
 }

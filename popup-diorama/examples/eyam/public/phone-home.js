@@ -92,6 +92,7 @@ class PhoneHome extends HTMLElement {
   #stack = []; // what the app shows: [{ key, screen, node }], bottom first; empty when no app is open
   #busy = Promise.resolve(); // screen changes run one at a time, in order
   #swipe = null; // an edge swipe in progress: { x, dx, id }
+  #leaving = false; // a history.go() is on its way: more backs before it lands would overshoot, out of the phone
   #opener = null; // the icon an app opened from, for the zoom back and for focus
   #folderAt = null; // the slot of the folder whose panel is open
   #off = [];
@@ -104,7 +105,7 @@ class PhoneHome extends HTMLElement {
     if (document.documentElement.dataset.view !== 'phone') return; // hidden by the page's CSS in other views
     if (!this.shadowRoot) this.#build();
     const on = (t, type, fn) => { t.addEventListener(type, fn); this.#off.push(() => t.removeEventListener(type, fn)); };
-    on(window, 'popstate', () => this.#sync());
+    on(window, 'popstate', () => { this.#leaving = false; this.#sync(); });
     on(window, 'hashchange', () => this.#sync());
     on(window, 'resize', () => this.#fit());
     on(document, 'keydown', (e) => { if (e.key === 'Escape') this.#escape(); });
@@ -134,10 +135,17 @@ class PhoneHome extends HTMLElement {
 
   /** Back to the home screen: undo every entry the app pushed (or, if a link opened it, add a home entry). */
   close() {
-    if (!this.#stack.length) return;
+    if (!this.#stack.length || this.#leaving) return;
     const depth = history.state?.phone;
-    if (depth) history.go(-depth);
+    if (depth) this.#go(-depth);
     else { history.pushState(null, '', home()); this.#sync(); }
+  }
+
+  // Step back through the phone's own entries, once at a time: a second press before the first lands is ignored.
+  #go(n) {
+    if (this.#leaving || !history.state?.phone) return;
+    this.#leaving = true;
+    history.go(Math.max(n, -history.state.phone));
   }
 
   #build() {
@@ -159,7 +167,7 @@ class PhoneHome extends HTMLElement {
     this.#crumbs.setAttribute('aria-label', 'Breadcrumbs');
     this.#stage = el('div', { className: 'stage' });
     this.#app = el('div', { className: 'app', hidden: true }, el('div', { className: 'bar' }, this.#back, this.#title, x), this.#crumbs, this.#stage, home);
-    this.#back.addEventListener('click', () => history.back());
+    this.#back.addEventListener('click', () => this.#go(-1));
     x.addEventListener('click', () => this.close());
     this.#app.addEventListener('click', (e) => this.#appLink(e));
     this.#stage.addEventListener('pointerdown', (e) => this.#swipeStart(e));
@@ -443,7 +451,7 @@ class PhoneHome extends HTMLElement {
 
   #escape() {
     if (this.#drag) this.#cancelDrag();
-    else if (this.#stack.length) history.back();
+    else if (this.#stack.length) this.#go(-1);
     else if (this.#folderAt) this.#closeFolder();
     else this.#setEditing(false);
   }
@@ -549,6 +557,9 @@ class PhoneHome extends HTMLElement {
   #item(item) {
     if (item.mode === 'external') { window.open(item.to.href, '_blank', 'noopener'); return; }
     const depth = history.state?.phone ?? 0, here = this.#stack.map((x) => x.screen).filter((x) => x.type !== 'panel');
+    // A second tap before the first screen is drawn: the URL already says where it's going, so don't push it twice.
+    const target = item.to.type === 'panel' ? location.href : urlFor(root.href, item.mode === 'replace' ? [item.to] : [...here, item.to]);
+    if (this.#leaving || (target === location.href && (item.to.type === 'panel' ? history.state?.panel === item.to.id : !history.state?.panel))) return;
     if (item.mode === 'replace') history.replaceState(history.state, '', urlFor(root.href, [item.to]));
     else if (item.to.type === 'panel') history.pushState({ phone: depth + 1, back: this.#topTitle(), panel: item.to.id }, '', location.href);
     else history.pushState({ phone: depth + 1, back: this.#topTitle() }, '', urlFor(root.href, [...here, item.to]));
@@ -587,7 +598,7 @@ class PhoneHome extends HTMLElement {
       const t = titleOf(this.#site, sc);
       if (i === screens.length - 1) return [el('span', { textContent: t })];
       const b = el('button', { type: 'button', textContent: t });
-      b.addEventListener('click', () => history.go(-(screens.length - 1 - i)));
+      b.addEventListener('click', () => this.#go(-(screens.length - 1 - i)));
       return [b, document.createTextNode(' › ')];
     }) : []));
   }
@@ -651,7 +662,7 @@ class PhoneHome extends HTMLElement {
     if (!sw || e.pointerId !== sw.id || sw.done) return;
     sw.done = true;
     const node = this.#stack.at(-1).node;
-    if (!cancelled && sw.dx > this.#stage.offsetWidth * 0.35) { sw.released = sw.dx; node.style.translate = ''; history.back(); return; }
+    if (!cancelled && sw.dx > this.#stage.offsetWidth * 0.35) { sw.released = sw.dx; node.style.translate = ''; this.#go(-1); return; }
     node.animate({ translate: [`${sw.dx}px 0`, '0 0'] }, { duration: reduced.matches ? 0 : 180 }).finished.catch(() => {}).then(() => { node.style.translate = ''; });
     this.#swipe = null;
   }

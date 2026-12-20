@@ -51,6 +51,16 @@ describe('stackFromUrl', () => {
     expect(stack('http://x/?view=phone&open=' + encodeURIComponent('https://e.com/')).ok).toBe(false);
     expect(stack('http://x/?view=phone&open=veecee:calendar').ok).toBe(false);
   });
+  it('refuses a broken percent-escape instead of throwing', () => {
+    expect(stack('http://x/?view=phone#/%E0%A4%A').ok).toBe(false);
+  });
+  it('refuses empty, index and scene-id slugs (the book itself, or a scene, inside the phone)', () => {
+    for (const open of ['', 'index.html', 'veecee']) expect(stack('http://x/?view=phone&open=' + open).ok, open).toBe(false);
+  });
+  it('does not take names from Object.prototype as configured views', () => {
+    expect(N.appViewFor(site, 'constructor')).toEqual({ look: 'page' });
+    expect(N.titleOf(site, { type: 'slug', slug: 'constructor' })).toBe('constructor');
+  });
 });
 
 describe('urlFor', () => {

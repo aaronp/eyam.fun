@@ -95,7 +95,12 @@ describe('other screens', () => {
   it('says so when an app cannot be loaded', async () => {
     const v = { 'x/': { app: { element: 'x-missing', module: '/nope-does-not-exist.js' } } };
     const el = await render({ type: 'slug', slug: 'x/' }, { ...site, views: v });
-    expect(el.querySelector('.error')?.textContent).toMatch(/Couldn't load this app/);
+    await vi.waitFor(() => expect(el.querySelector('.error')?.textContent).toMatch(/Couldn't load this app/));
+  });
+  it("doesn't wait for an app's module before showing the screen", async () => {
+    const v = { 'x/': { app: { element: 'x-slow', module: 'data:text/javascript,await new Promise(() => {})' } } };
+    const shown = await Promise.race([render({ type: 'slug', slug: 'x/' }, { ...site, views: v }), new Promise((r) => setTimeout(() => r('timed out'), 300))]);
+    expect(shown).not.toBe('timed out');
   });
   it('frames a page without a view of its own', async () => {
     const el = await render({ type: 'slug', slug: 'pump-track/' }, { ...site, views: {} });
