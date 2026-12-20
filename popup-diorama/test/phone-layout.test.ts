@@ -89,6 +89,27 @@ describe('folders', () => {
   });
 });
 
+describe('gridFor', () => {
+  it('keeps 6 rows of 4 on a tall screen and drops rows, not tiles, on a short one', () => {
+    expect(L.gridFor(360, 600)).toEqual({ cols: 4, rows: 6 });
+    expect(L.gridFor(360, 455)).toEqual({ cols: 4, rows: 6 }); // tiles shrink a little
+    expect(L.gridFor(360, 400)).toEqual({ cols: 4, rows: 5 });
+  });
+  it('widens a screen too short for 4 rows (a phone on its side)', () => {
+    expect(L.gridFor(700, 150)).toEqual({ cols: 7, rows: 2 });
+    expect(L.gridFor(2000, 40)).toEqual({ cols: 8, rows: 1 });
+  });
+});
+
+describe('screens', () => {
+  it('cuts each page into screens of `per`, keeping empty pages', () => {
+    expect(L.screens([['a', 'b', 'c'], [], ['d']], 2)).toEqual([
+      { page: 0, offset: 0, items: ['a', 'b'] }, { page: 0, offset: 2, items: ['c'] },
+      { page: 1, offset: 0, items: [] }, { page: 2, offset: 0, items: ['d'] },
+    ]);
+  });
+});
+
 describe('prune', () => {
   it('removes empty pages but keeps one', () => {
     expect(L.prune({ dock: [], pages: [[], ['a'], []] }).pages).toEqual([['a']]);

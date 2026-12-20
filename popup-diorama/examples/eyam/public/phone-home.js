@@ -24,7 +24,7 @@ const STYLE = `
 .status button { font: inherit; font-size: 13px; color: #f3ead7; background: #0004; border: 0; border-radius: 999px; padding: 4px 12px; cursor: pointer; }
 .pages { flex: 1; display: flex; overflow-x: auto; overflow-y: hidden; scroll-snap-type: x mandatory; scrollbar-width: none; overscroll-behavior-x: contain; }
 .pages::-webkit-scrollbar { display: none; }
-.page { flex: 0 0 100%; scroll-snap-align: start; display: grid; grid-template-columns: repeat(4, 1fr); grid-template-rows: repeat(6, minmax(0, 1fr)); gap: 4px 4px; padding: 12px max(12px, (100% - 720px) / 2) 0; /* wide screens: the grid stays tablet-sized, centred */ box-sizing: border-box; }
+.page { flex: 0 0 100%; scroll-snap-align: start; display: grid; grid-template-columns: repeat(var(--cols, 4), 1fr); grid-template-rows: repeat(var(--rows, 6), minmax(0, 1fr)); grid-auto-rows: 0; /* an icon held over a full screen: its overflow row takes no space */ gap: 4px 4px; padding: 12px max(12px, (100% - 720px) / 2) 0; /* wide screens: the grid stays tablet-sized, centred */ box-sizing: border-box; }
 .dots { display: flex; justify-content: center; gap: 8px; padding: 8px; flex: none; }
 .dots button { width: 8px; height: 8px; padding: 0; border: 0; border-radius: 50%; background: #f3ead766; cursor: pointer; }
 .dots button[aria-current] { background: #f3ead7; }
@@ -34,10 +34,10 @@ const STYLE = `
 .icon:focus-visible { outline: none; }
 .icon:focus-visible .tile { outline: 3px solid #e8b04a; outline-offset: 2px; }
 .tile { width: 60px; height: 60px; border-radius: 16px; display: grid; place-items: center; font-size: 32px; box-shadow: 0 2px 6px #0005; }
-/* short screens: a row is a sixth of the page, so the tile gives way to keep its label inside the row */
-.page { container-type: size; }
-.page .tile { width: min(60px, (100cqh - 20px) / 6 - 21px); height: min(60px, (100cqh - 20px) / 6 - 21px); }
-.page .icon:not(.folder) .tile { font-size: min(32px, (100cqh - 20px) / 11 - 11px); }
+/* the tile gives way (down to 48px, see gridFor) to keep its label inside its row */
+.page { container-type: size; --tile: min(60px, (100cqh - (var(--rows, 6) - 1) * 4px) / var(--rows, 6) - 21px); }
+.page .tile { width: var(--tile); height: var(--tile); }
+.page .icon:not(.folder) .tile { font-size: calc(var(--tile) * .53); }
 .folder .tile { background: #f3ead733; backdrop-filter: blur(8px); grid-template-columns: repeat(3, 1fr); padding: 7px; box-sizing: border-box; gap: 2px; font-size: 11px; }
 .label { font-size: 11.5px; max-width: 76px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; text-shadow: 0 1px 2px #000a; }
 .panel { position: absolute; inset: 0; display: grid; place-items: center; background: #0006; backdrop-filter: blur(14px); z-index: 5; }
@@ -97,6 +97,8 @@ class PhoneHome extends HTMLElement {
   #editing = false;
   #press = null; // a pointer down on an icon: { id, x, y, icon, timer }
   #drag = null; // an icon being dragged: { icon, from, inFolder, ghost, dx, dy, k, target, edge }
+  #grid = { cols: 4, rows: 6 }; // the home grid's shape, from its size (L.gridFor)
+  #screens = []; // what each swipeable screen shows (L.screens): a saved page is cut into as many as it needs
 
   connectedCallback() {
     if (document.documentElement.dataset.view !== 'phone') return; // hidden by the page's CSS in other views
@@ -185,6 +187,8 @@ class PhoneHome extends HTMLElement {
       home.addEventListener('pointerup', (u) => { if (y - u.clientY > 40) this.close(); }, { once: true });
     });
     this.#pages.addEventListener('scroll', () => this.#markDot(), { passive: true });
+    // Turning the phone (or resizing) can change how many icons fit on a screen: re-cut the pages, saved layout untouched.
+    new ResizeObserver(() => { if (!this.#drag && !sameGrid(this.#measure(), this.#grid)) this.#render(); }).observe(this.#pages);
     this.#panel.addEventListener('click', (e) => { if (e.target === this.#panel) this.#closeFolder(); });
     s.addEventListener('click', (e) => this.#tap(e));
     s.addEventListener('keydown', (e) => this.#key(e));
@@ -202,20 +206,29 @@ class PhoneHome extends HTMLElement {
   // ---- rendering ----
 
   #render() {
-    const page = this.#page();
-    this.#pages.replaceChildren(...this.#layout.pages.map((items, p) => {
-      const g = el('div', { className: 'page' }, ...items.map((it, index) => this.#icon(it, { where: 'page', page: p, index })));
-      g.setAttribute('aria-label', `Page ${p + 1} of ${this.#layout.pages.length}`);
+    const was = this.#screens[this.#page()];
+    this.#grid = this.#measure();
+    const { cols, rows } = this.#grid, per = cols * rows;
+    this.#pages.style.setProperty('--cols', cols);
+    this.#pages.style.setProperty('--rows', rows);
+    this.#screens = L.screens(this.#layout.pages, per);
+    const n = this.#screens.length;
+    this.#pages.replaceChildren(...this.#screens.map(({ page, offset, items }, i) => {
+      const g = el('div', { className: 'page' }, ...items.map((it, k) => this.#icon(it, { where: 'page', page, index: offset + k })));
+      Object.assign(g.dataset, { page: String(page), offset: String(offset) });
+      g.setAttribute('aria-label', `Page ${i + 1} of ${n}`);
       return g;
     }));
     this.#dock.replaceChildren(...this.#layout.dock.map((it, index) => this.#icon(it, { where: 'dock', index })));
-    this.#dots.replaceChildren(...this.#layout.pages.map((_, p) => {
+    this.#dots.replaceChildren(...this.#screens.map((_, i) => {
       const b = el('button', { type: 'button' });
-      b.setAttribute('aria-label', `Page ${p + 1}`);
-      b.addEventListener('click', () => this.#goPage(p));
+      b.setAttribute('aria-label', `Page ${i + 1}`);
+      b.addEventListener('click', () => this.#goPage(i));
       return b;
     }));
-    this.#goPage(Math.min(page, this.#layout.pages.length - 1), 'instant');
+    // Stay on the screen showing what was showing (its first icon), or as near as there is.
+    const at = was ? this.#screens.findLastIndex((x) => x.page === was.page && x.offset <= was.offset) : 0;
+    this.#goPage(at >= 0 ? at : Math.min(this.#page(), n - 1), 'instant');
     this.#screen.classList.toggle('editing', this.#editing);
     this.#renderTools();
     if (this.#folderAt) this.#renderFolder();
@@ -247,6 +260,11 @@ class PhoneHome extends HTMLElement {
     return url.href;
   }
 
+  // The grid's free space: .page's content box (see its padding in STYLE).
+  #measure() {
+    const w = this.#pages.clientWidth, h = this.#pages.clientHeight;
+    return w && h ? L.gridFor(Math.min(w - 24, 720), h - 12) : this.#grid;
+  }
   #page() { return this.#pages.clientWidth ? Math.round(this.#pages.scrollLeft / this.#pages.clientWidth) : 0; }
   #goPage(p, behavior = reduced.matches ? 'instant' : 'smooth') { this.#pages.scrollTo({ left: p * this.#pages.clientWidth, behavior }); this.#markDot(p); }
   #markDot(p = this.#page()) { [...this.#dots.children].forEach((d, i) => d.toggleAttribute('aria-current', i === p)); }
@@ -387,7 +405,9 @@ class PhoneHome extends HTMLElement {
       if (next < 0) return;
       if (next >= pages.length) {
         if (!pages.at(-1).querySelector('.icon:not(.held)')) return; // the last page is already empty
-        this.#pages.append(el('div', { className: 'page' }));
+        const g = el('div', { className: 'page' });
+        Object.assign(g.dataset, { page: String(this.#layout.pages.length), offset: '0' });
+        this.#pages.append(g);
         this.#dots.append(el('button', { type: 'button' }));
       }
       this.#goPage(next);
@@ -401,7 +421,13 @@ class PhoneHome extends HTMLElement {
     if (d.target) return L.group(this.#layout, d.from, this.#slotOf(d.target));
     const box = d.icon.parentElement, at = [...box.children].indexOf(d.icon);
     if (d.inFolder && box.closest('.panel')) return this.#layout; // let go inside the folder
-    const to = box.classList.contains('dock') ? { where: 'dock', index: at } : { where: 'page', page: [...this.#pages.children].indexOf(box), index: at };
+    let to = { where: 'dock', index: at };
+    if (!box.classList.contains('dock')) {
+      to = { where: 'page', page: Number(box.dataset.page), index: Number(box.dataset.offset) + at };
+      // From an earlier screen of the same page: taking it out first shifts everything after it back one.
+      const from = d.from;
+      if (!d.inFolder && from.where === 'page' && from.page === to.page && from.index < Number(box.dataset.offset)) to.index--;
+    }
     return d.inFolder ? L.ungroup(this.#layout, d.from, d.icon.dataset.id, to) : L.move(this.#layout, d.from, to);
   }
 
@@ -415,10 +441,11 @@ class PhoneHome extends HTMLElement {
     if (this.#folderAt) this.#panel.hidden = false;
   }
 
-  // Jiggle mode, keyboard: arrows move the focused icon one slot (up and down: a row of 4).
+  // Jiggle mode, keyboard: arrows move the focused icon one slot (up and down: a row).
   #key(e) {
     const icon = e.target.closest?.('.icon');
-    const step = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -4, ArrowDown: 4 }[e.key];
+    const cols = icon?.closest('.dock') ? 4 : this.#grid.cols;
+    const step = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -cols, ArrowDown: cols }[e.key];
     if (!this.#editing || !icon || !step || icon.dataset.inFolder !== undefined || icon.closest('.app')) return;
     e.preventDefault();
     const from = this.#slotOf(icon);
@@ -675,5 +702,7 @@ class PhoneHome extends HTMLElement {
     return this.#app.animate(back ? [full, small] : [small, full], { duration: 320, easing: 'cubic-bezier(.3,.7,.2,1)' }).finished.catch(() => {});
   }
 }
+
+const sameGrid = (a, b) => a.cols === b.cols && a.rows === b.rows;
 
 customElements.define('phone-home', PhoneHome);

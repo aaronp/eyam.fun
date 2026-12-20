@@ -77,6 +77,23 @@ export function prune(layout) {
   return { dock: [...layout.dock], pages: pages.length ? structuredClone(pages) : [[]] };
 }
 
+// What one screen of the home grid holds, from the grid's free space in px. Rows shrink to a 48px tile (a 72px
+// row) before a row is dropped; up to 6 rows of 4. Screens too short for 4 rows (a phone on its side) widen instead.
+const ROW = 72, CELL = 88, GAP = 4;
+/** @returns {{ cols: number, rows: number }} */
+export function gridFor(width, height) {
+  const rows = Math.max(1, Math.min(6, Math.floor((height + GAP) / (ROW + GAP))));
+  const cols = rows < 4 ? Math.max(4, Math.min(8, Math.floor(width / CELL))) : 4;
+  return { cols, rows };
+}
+
+/** The screens to swipe through: each page cut into runs of `per`, at least one screen per page.
+ *  @returns {{ page: number, offset: number, items: Item[] }[]} */
+export function screens(pages, per) {
+  return pages.flatMap((items, page) => Array.from({ length: Math.max(1, Math.ceil(items.length / per)) },
+    (_, k) => ({ page, offset: k * per, items: items.slice(k * per, (k + 1) * per) })));
+}
+
 /** @param {Storage} storage @param {string[]} ids @returns {Layout} */
 export function load(storage, ids) {
   try {
