@@ -1,7 +1,6 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { createBook } from '../src/book';
 import { decodeRoute } from '../src/core/route';
-import { toOutlineHtml } from '../src/outline';
 import { eyam } from '../examples/eyam/manifest';
 import { views } from '../examples/eyam/views';
 
@@ -9,7 +8,7 @@ type N = typeof import('../examples/eyam/public/phone-nav.js');
 let N: N;
 const root = 'http://x/';
 const book = createBook(eyam);
-const site = { book, views, outline: toOutlineHtml(book), decode: (r: string) => decodeRoute(book, r) };
+const site = { book, views, decode: (r: string) => decodeRoute(book, r) };
 const stack = (url: string) => N.stackFromUrl(site, url, root);
 
 beforeAll(async () => {
@@ -42,9 +41,6 @@ describe('stackFromUrl', () => {
   it('is empty on the home screen', () => {
     expect(stack('http://x/?view=phone')).toEqual({ ok: true, screens: [] });
   });
-  it('reads #text as the text version', () => {
-    expect(stack('http://x/?view=phone#text')).toEqual({ ok: true, screens: [{ type: 'outline' }] });
-  });
   it('refuses routes the book does not have, and pages off the site', () => {
     expect(stack('http://x/?view=phone#/nope').ok).toBe(false);
     expect(stack('http://x/?view=phone&open=' + encodeURIComponent('javascript:alert(1)//')).ok).toBe(false);
@@ -65,7 +61,7 @@ describe('stackFromUrl', () => {
 
 describe('urlFor', () => {
   it('round-trips through stackFromUrl', () => {
-    for (const u of ['http://x/?view=phone#/church-street/veecee', 'http://x/?view=phone&open=veecee%2F#/church-street/veecee', 'http://x/?view=phone', 'http://x/?view=phone#text', 'http://x/?view=phone&open=miners%2F']) {
+    for (const u of ['http://x/?view=phone#/church-street/veecee', 'http://x/?view=phone&open=veecee%2F#/church-street/veecee', 'http://x/?view=phone', 'http://x/?view=phone&open=miners%2F']) {
       const r = stack(u);
       if (!r.ok) throw new Error(r.reason);
       expect(stack(N.urlFor(root, r.screens!))).toEqual(r);
@@ -107,6 +103,5 @@ describe('appViewFor and titleOf', () => {
     expect(N.titleOf(site, { type: 'scene', id: 'veecee', route: '/church-street/veecee' })).toBe('The VeeCee');
     expect(N.titleOf(site, { type: 'slug', slug: 'miners/' })).toBe('Miners game');
     expect(N.titleOf(site, { type: 'panel', id: 'whats-on' })).toBe("What's on at the Institute");
-    expect(N.titleOf(site, { type: 'outline' })).toBe('Read as text');
   });
 });

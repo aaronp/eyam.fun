@@ -26,8 +26,6 @@ export const SCREEN_STYLE = `
 .grid .label { font-size: 11.5px; text-align: center; max-width: 80px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .empty, .error { margin: 24px 18px; color: #b9c2b4; }
 .error { color: #f0a08a; }
-.outline { padding: 0 18px; }
-.outline h1 { margin: 18px 0 6px; }
 .fill { position: absolute; inset: 0; border: 0; width: 100%; height: 100%; display: block; }
 .mount { min-height: 100%; }
 `;
@@ -37,9 +35,7 @@ const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.crea
 /** The body of a screen. Async: an app from another site may have a module to load first. */
 export async function renderScreen(site, screen, { onItem, root }) {
   const body = el('div', { className: 'body' });
-  if (screen.type === 'outline') {
-    body.append(el('div', { className: 'outline', innerHTML: site.outline }));
-  } else if (screen.type === 'panel') {
+  if (screen.type === 'panel') {
     const panel = site.book.panel(screen.id);
     if (panel.kind === 'text') body.append(el('h1', { textContent: panel.title }), ...blocks(panel.blocks));
     else body.append(el('div', { className: 'mount' }, withAttrs(document.createElement(panel.tag), panel.attributes)));

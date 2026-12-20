@@ -1,5 +1,4 @@
-// <site-nav>: the site header and its links, shared by every page. Wide screens show the links inline;
-// narrow ones put them in a popover behind a ☰ button. Links resolve from this script's folder (the site root),
+// <site-nav>: the site header and its links, shared by every page. The links sit in a popover behind a ☰ button. Links resolve from this script's folder (the site root),
 // so the same element works on the book page and on /veecee/ or /miners/.
 // [label, href, glyph, tile colour]: the menu uses the first two, the phone's app icons all four. An app's id is its href.
 export const LINKS = [
@@ -14,30 +13,23 @@ export const LINKS = [
   ['Miners game', 'miners/', '⛏️', '#4a4f6b'],
   ['VeeCee game', 'veecee/', '🎮', '#3b5f8a'],
   ['Pump track game', 'pump-track/', '🚲', '#b08a2e'],
-  ['Read as text', '#text', '📖', '#6b6355'],
 ];
 
 const CSS = `
 site-nav { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px 24px; padding: 16px clamp(16px, 3vw, 32px); border-bottom: 1px solid #34413a; font-family: "Figtree", system-ui, sans-serif; }
 site-nav .home { font-family: "Fraunces", Georgia, serif; font-size: 22px; font-weight: 650; color: #f3ead7; text-decoration: none; }
-site-nav ul { display: flex; flex-wrap: wrap; gap: 6px 20px; list-style: none; margin: 0; padding: 0; font-weight: 600; }
+site-nav ul { display: flex; list-style: none; margin: 0; padding: 0; font-weight: 600; }
 site-nav nav a { color: #f3ead7; text-decoration: none; padding: 6px 2px; }
-site-nav nav a:hover, site-nav nav a[aria-current] { text-decoration: underline; }
+site-nav nav a[aria-current] { text-decoration: underline; }
 site-nav .end { order: 1; display: flex; align-items: center; gap: 12px; }
 site-nav .views { display: flex; border: 1px solid #34413a; border-radius: 8px; overflow: hidden; }
 site-nav .views button { font: inherit; font-size: 14px; font-weight: 600; color: #f3ead7; background: none; border: 0; padding: 7px 12px; cursor: pointer; }
 site-nav .views button[aria-pressed="true"] { background: #e8b04a; color: #1f2a25; }
-site-nav .menu { display: none; font: inherit; font-size: 22px; line-height: 1; color: #f3ead7; background: none; border: 1px solid #34413a; border-radius: 8px; padding: 6px 10px; cursor: pointer; }
-@media (min-width: 1101px) {
-  site-nav nav[popover] { flex: 1 1 0; min-width: 0; display: block; position: static; inset: auto; margin: 0; padding: 0; border: 0; background: none; color: inherit; overflow: visible; }
-}
-@media (max-width: 1100px) {
-  site-nav .menu { display: block; }
-  site-nav nav[popover] { inset: 64px 12px auto auto; margin: 0; min-width: 220px; max-height: calc(100vh - 80px); overflow: auto; padding: 8px; background: #26312c; color: #f3ead7; border: 1px solid #34413a; border-radius: 10px; box-shadow: 0 12px 32px #0008; }
-  site-nav ul { flex-direction: column; gap: 0; }
-  site-nav nav a { display: block; padding: 10px 12px; border-radius: 6px; }
-  site-nav nav a:hover { background: #34413a; text-decoration: none; }
-}`;
+site-nav .menu { font: inherit; font-size: 22px; line-height: 1; color: #f3ead7; background: none; border: 1px solid #34413a; border-radius: 8px; padding: 6px 10px; cursor: pointer; }
+site-nav nav[popover] { inset: 64px 12px auto auto; margin: 0; min-width: 220px; max-height: calc(100vh - 80px); overflow: auto; padding: 8px; background: #26312c; color: #f3ead7; border: 1px solid #34413a; border-radius: 10px; box-shadow: 0 12px 32px #0008; }
+site-nav ul { flex-direction: column; gap: 0; }
+site-nav nav a { display: block; padding: 10px 12px; border-radius: 6px; }
+site-nav nav a:hover { background: #34413a; text-decoration: none; }`;
 
 const root = new URL('./', import.meta.url);
 const onRoot = [root.pathname, root.pathname + 'index.html'].includes(location.pathname);
@@ -104,7 +96,7 @@ class SiteNav extends HTMLElement {
     const ul = document.createElement('ul');
     for (const [label, to] of LINKS) { const li = document.createElement('li'); li.append(a(label, to)); ul.append(li); }
     nav.append(ul);
-    // Choosing a link closes the narrow-screen menu.
+    // Choosing a link closes the menu.
     nav.addEventListener('click', (e) => { if (e.target.closest('a') && nav.matches(':popover-open')) nav.hidePopover(); });
     const views = document.createElement('div');
     views.className = 'views';

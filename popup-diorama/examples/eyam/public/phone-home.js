@@ -4,7 +4,7 @@
 // The URL says what is open (#/route for scenes, ?open= for other pages: see phone-nav.js), and every screen the phone
 // pushes is one history entry whose state is { phone: depth, back: title of the screen behind, panel? }. So ‹ is always
 // history.back(), ✕ is history.go(-depth), and the browser's Back and reloads agree with what is on screen.
-// main.ts sets .site = { book, views, outline, decode } (Phone view only); until then no app can open.
+// main.ts sets .site = { book, views, decode } (Phone view only); until then no app can open.
 import { LINKS } from './site-nav.js';
 import * as L from './phone-layout.js';
 import { slugOf, stackFromUrl, titleOf, urlFor } from './phone-nav.js';
@@ -73,7 +73,7 @@ const STYLE = `
 
 const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
 const home = () => { const u = new URL(root); u.searchParams.set('view', 'phone'); return u.href; };
-// The URL an app id (a LINKS href: #/route, #text, or a page path) opens at.
+// The URL an app id (a LINKS href: #/route or a page path) opens at.
 const urlOf = (id) => { const u = new URL(home()); if (id.startsWith('#')) u.hash = id; else u.searchParams.set('open', id); return u.href; };
 const keyOf = (s) => JSON.stringify(s);
 const SLIDE = 280;
@@ -116,7 +116,7 @@ class PhoneHome extends HTMLElement {
   set site(site) { this.#site = site; if (this.shadowRoot) this.#sync(); }
   get site() { return this.#site; }
 
-  /** Open an app: a LINKS href (#/route, #text), a page path (miners/) or a views slug. Each level gets a history entry. */
+  /** Open an app: a LINKS href (#/route), a page path (miners/) or a views slug. Each level gets a history entry. */
   open(id, from = this.#iconFor(id)) {
     if (!this.#site) return;
     const r = stackFromUrl(this.#site, urlOf(id), root.href);
@@ -516,7 +516,7 @@ class PhoneHome extends HTMLElement {
   // The home-screen app a stack belongs to, for the zoom from its icon.
   #appIdOf(screens) {
     const s = screens[0];
-    return s.type === 'scene' ? '#' + screens.findLast((x) => x.type === 'scene').route : s.type === 'outline' ? '#text' : s.slug;
+    return s.type === 'scene' ? '#' + screens.findLast((x) => x.type === 'scene').route : s.slug;
   }
 
   async #showStack(screens) {

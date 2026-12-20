@@ -1,7 +1,6 @@
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { createBook } from '../src/book';
 import { decodeRoute } from '../src/core/route';
-import { toOutlineHtml } from '../src/outline';
 import { eyam } from '../examples/eyam/manifest';
 import { views } from '../examples/eyam/views';
 import { fixtureManifest } from './fixture';
@@ -12,7 +11,7 @@ let S: S, N: N;
 const root = 'http://x/';
 const siteOf = (manifest: unknown, v: Record<string, unknown> = views) => {
   const book = createBook(manifest);
-  return { book, views: v, outline: toOutlineHtml(book), decode: (r: string) => decodeRoute(book, r) };
+  return { book, views: v, decode: (r: string) => decodeRoute(book, r) };
 };
 const site = siteOf(eyam);
 const render = (screen: object, s: object = site, onItem = () => {}) => S.renderScreen(s, screen, { onItem, root });
@@ -87,10 +86,6 @@ describe('other screens', () => {
   it('mounts an element panel with its attributes', async () => {
     const el = await render({ type: 'panel', id: 'gazette' });
     expect(el.querySelector('eyam-gazette')?.getAttribute('variant')).toBe('broadsheet');
-  });
-  it('shows the text version', async () => {
-    const el = await render({ type: 'outline' });
-    expect(el.textContent).toContain(createBook(eyam).scene('museum').title);
   });
   it('says so when an app cannot be loaded', async () => {
     const v = { 'x/': { app: { element: 'x-missing', module: '/nope-does-not-exist.js' } } };
