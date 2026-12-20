@@ -9,9 +9,8 @@ export const LINKS = [
   ['Museum', '#/museum', '🏺', '#a0563b'],
   ['Sports field', '#/sports-field', '⚽', '#2f7a8a'],
   ['Playground', '#/playground', '🛝', '#c0743a'],
-  ['The Miners Arms', '#/village/miners-arms', '🍺', '#8a3b3b'],
-  ['Miners game', 'miners/', '⛏️', '#4a4f6b'],
-  ['VeeCee game', 'veecee/', '🎮', '#3b5f8a'],
+  ['Miners', '#/village/miners-arms', '🍺', '#8a3b3b'], // its game opens from its page, as does the VeeCee's
+  ['VeeCee', '#/church-street/veecee', '🎱', '#3b5f8a'],
   ['Pump track game', 'pump-track/', '🚲', '#b08a2e'],
 ];
 

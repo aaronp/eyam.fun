@@ -51,21 +51,21 @@ export function urlFor(root, screens) {
 
 /** A scene's places, from its hotspots in piece order. Ways out (exit, home) are left out: back and ✕ do that. @returns {Item[]} */
 export function itemsFor(site, screen) {
-  const items = [];
-  for (const piece of site.book.scene(screen.id).pieces) {
-    for (const h of piece.hotspots) {
-      const a = h.action, label = h.label;
-      if (a.type === 'enter') items.push({ label, glyph: '🚪', to: { type: 'scene', id: a.scene, route: `${screen.route}/${a.scene}` }, mode: 'push' });
-      else if (a.type === 'panel') items.push({ label, glyph: '📜', to: { type: 'panel', id: a.panel }, mode: 'push' });
-      else if (a.type === 'spread') items.push({ label, glyph: '📖', to: { type: 'scene', id: a.spread, route: `/${a.spread}` }, mode: 'replace' });
-      else if (a.type === 'link') {
-        const slug = slugOf(a.href, BASE);
-        if (slug && !slug.startsWith('#') && !a.newTab) items.push({ label, glyph: 'element' in appViewFor(site, slug) ? '🎮' : '🔗', to: { type: 'slug', slug }, mode: 'push' });
-        else items.push({ label, glyph: '🔗', to: { href: a.href }, mode: 'external' });
-      }
-    }
+  return site.book.scene(screen.id).pieces.flatMap((piece) => piece.hotspots.map((h) => itemFor(site, screen, h)).filter(Boolean));
+}
+
+/** What one hotspot does on the phone, or null if it has no phone equivalent (an exit: the phone has ‹ for that). @returns {Item | null} */
+export function itemFor(site, screen, h) {
+  const a = h.action, label = h.label;
+  if (a.type === 'enter') return { label, glyph: '🚪', to: { type: 'scene', id: a.scene, route: `${screen.route}/${a.scene}` }, mode: 'push' };
+  if (a.type === 'panel') return { label, glyph: '📜', to: { type: 'panel', id: a.panel }, mode: 'push' };
+  if (a.type === 'spread') return { label, glyph: '📖', to: { type: 'scene', id: a.spread, route: `/${a.spread}` }, mode: 'replace' };
+  if (a.type === 'link') {
+    const slug = slugOf(a.href, BASE);
+    if (slug && !slug.startsWith('#') && !a.newTab) return { label, glyph: 'element' in appViewFor(site, slug) ? '🎮' : '🔗', to: { type: 'slug', slug }, mode: 'push' };
+    return { label, glyph: '🔗', to: { href: a.href }, mode: 'external' };
   }
-  return items;
+  return null;
 }
 
 /** The book's other spreads, in book order: on the phone, these stand in for turning the page. @returns {Item[]} */

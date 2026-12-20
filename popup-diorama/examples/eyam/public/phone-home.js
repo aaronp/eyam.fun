@@ -63,9 +63,9 @@ const STYLE = `
 .view:has(.fill) { overflow: hidden; }
 .home { position: absolute; left: 50%; bottom: 0; translate: -50% 0; width: 160px; height: 26px; border: 0; background: none; cursor: pointer; touch-action: none; }
 .editing .icon { touch-action: none; }
-.editing .tile { animation: jiggle .28s ease-in-out infinite alternate; }
-.editing .icon:nth-child(2n) .tile { animation-delay: -.14s; animation-direction: alternate-reverse; }
-@keyframes jiggle { from { rotate: -2deg; } to { rotate: 2deg; } }
+.editing .tile { animation: jiggle .16s ease-in-out infinite alternate; }
+.editing .icon:nth-child(2n) .tile { animation-delay: -.08s; animation-direction: alternate-reverse; }
+@keyframes jiggle { from { rotate: -4deg; translate: 0 -1px; } to { rotate: 4deg; translate: 0 1px; } }
 @media (prefers-reduced-motion: reduce) { .editing .tile { animation: none; outline: 2px solid #e8b04a; outline-offset: 2px; } }
 .icon.held { opacity: .25; }
 .icon.target .tile { outline: 3px solid #e8b04a; outline-offset: 3px; scale: 1.08; }
