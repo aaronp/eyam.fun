@@ -106,7 +106,7 @@ can be set per page and per view.
 ### What a screen shows (generated)
 
 Each screen has a **top bar**: ‹ parent title on the left (hidden on the first screen), the current title in the
-middle, and ✕ on the right. When the stack is 3 or more deep, a one-line breadcrumb trail under the bar shows the full
+middle, and ✕ on the right. When the stack is 4 or more deep (at 3 the trail would only repeat ‹ and the title), a one-line breadcrumb trail under the bar shows the full
 path; tapping an earlier crumb pops back to it. The home bar sits over the bottom, as now.
 
 The **page look** for a scene shows, in order:

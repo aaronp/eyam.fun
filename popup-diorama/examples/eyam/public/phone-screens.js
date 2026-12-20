@@ -1,7 +1,7 @@
 // The body of one phone app screen, drawn from the book's data (or a page's own view from views.ts).
 // The top bar, the stack and the gestures belong to phone-home.js. Manifest text always goes in as text, never HTML;
 // only piece art (SVG from the manifest) and the outline (built from it by toOutlineHtml) are trusted as markup.
-import { appViewFor, itemsFor, otherSpreads } from './phone-nav.js';
+import { appViewFor, itemFor, itemsFor, otherSpreads } from './phone-nav.js';
 
 export const SCREEN_STYLE = `
 .body { padding: 0 0 48px; color: #f3ead7; }
@@ -14,6 +14,7 @@ export const SCREEN_STYLE = `
 .front { position: relative; margin: 0; overflow: hidden; }
 .front div { position: absolute; }
 .front svg, .front img { width: 100%; height: 100%; display: block; }
+.front .spot { position: absolute; padding: 0; border: 0; background: none; cursor: pointer; }
 .places, .spreads { list-style: none; margin: 0 12px; padding: 0; border-radius: 16px; background: #f3ead714; overflow: hidden; }
 .places li + li, .spreads li + li { border-top: 1px solid #f3ead71a; }
 .places button, .spreads button { display: flex; align-items: center; gap: 12px; width: 100%; padding: 13px 14px; border: 0; background: none; color: inherit; font: 600 15px "Figtree", system-ui, sans-serif; text-align: left; cursor: pointer; }
@@ -28,6 +29,13 @@ export const SCREEN_STYLE = `
 .error { color: #f0a08a; }
 .fill { position: absolute; inset: 0; border: 0; width: 100%; height: 100%; display: block; }
 .mount { min-height: 100%; }
+/* a game (a nano pod): centred, on the games' own near-black */
+.view:has(nano-host) { background: #140e0a; }
+.body:has(> .mount nano-host) { min-height: 100%; padding: 0; display: flex; flex-direction: column; }
+.mount:has(nano-host) { flex: 1; display: flex; flex-direction: column; justify-content: center; }
+.view:has(nano-host) { container-type: size; }
+.mount nano-host > * { margin-inline: auto; }
+.mount nano-host > :not([max]) { width: min(1120px, 100%, 100cqh * 14 / 9); } /* a 14:9 game fits under the bar, not the window */
 `;
 
 const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
@@ -52,11 +60,11 @@ export async function renderScreen(site, screen, { onItem, root }) {
 
 function page(body, site, screen, onItem) {
   const scene = site.book.scene(screen.id);
-  const front = frontView(site.book, scene);
+  const items = itemsFor(site, screen);
+  const front = frontView(site.book, scene, (h) => itemFor(site, screen, h), onItem);
   if (front) body.append(front);
   body.append(el('h1', { textContent: scene.title }), el('p', { className: 'summary', textContent: scene.summary }));
   // No hint: it describes the book's gestures (pull the tab, push the lever), which the phone doesn't have.
-  const items = itemsFor(site, screen);
   if (items.length) body.append(el('h2', { textContent: 'Places here' }), rows('places', items, onItem));
   body.append(...blocks(scene.body ?? []));
   if (screen.route.split('/').filter(Boolean).length === 1) body.append(el('h2', { textContent: 'Other pages' }), rows('spreads', otherSpreads(site, screen.id), onItem));
@@ -88,7 +96,9 @@ function rows(className, items, onItem) {
 }
 
 // A front view of the pieces: left to right by x, further back (bigger depth) drawn behind and a little higher.
-function frontView(book, scene) {
+// Its hotspots can be tapped, as in the book: each does what its row under "Places here" does. The rows stay the
+// accessible way in, so the picture stays hidden from assistive tech.
+function frontView(book, scene, itemOf, onItem) {
   const RISE = 0.35; // how much higher, per px of depth
   if (!scene.pieces.length) return null;
   const W = book.spreadWidth, H = Math.max(...scene.pieces.map((p) => p.height + p.depth * RISE));
@@ -98,6 +108,13 @@ function frontView(book, scene) {
     const d = el('div', { style: `left:${(p.x / W) * 100}%;width:${(p.width / W) * 100}%;height:${(p.height / H) * 100}%;bottom:${((p.depth * RISE) / H) * 100}%` });
     if ('svg' in p.art) d.innerHTML = p.art.svg; // the manifest's own art
     else d.append(el('img', { src: p.art.src, alt: '' }));
+    for (const h of p.hotspots) {
+      const item = itemOf(h);
+      if (!item) continue;
+      const b = el('button', { type: 'button', tabIndex: -1, className: 'spot', style: `left:${(h.x / p.width) * 100}%;top:${(h.y / p.height) * 100}%;width:${(h.w / p.width) * 100}%;height:${(h.h / p.height) * 100}%` });
+      b.addEventListener('click', () => onItem(item));
+      d.append(b);
+    }
     front.append(d);
   }
   return front;
