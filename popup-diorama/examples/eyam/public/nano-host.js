@@ -1,4 +1,4 @@
-// <nano-host src=".../nano.json" pod="game" attrs='{"pub":"miners"}'>: a minimal nano host.
+// <nano-host src=".../nano.json" pod="last-orders" attrs='{"pub":"miners"}'>: a minimal nano host.
 // It loads the nano.json's modules, boots one Application from its deployment, and shows the pod's view
 // (the module's `views[implementation]` element), handing it { app, runtime, pod } as `target`.
 // The page must give an import map for @pritzlaff/nano-core and typebox, so the host and every module share one copy.
