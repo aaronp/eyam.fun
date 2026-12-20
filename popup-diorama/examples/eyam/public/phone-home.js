@@ -603,7 +603,7 @@ class PhoneHome extends HTMLElement {
     this.#sync();
   }
 
-  // The top bar: ‹ the screen behind (none on an app's first screen), the title, and crumbs when 3 or more deep.
+  // The top bar: ‹ the screen behind (none on an app's first screen), the title, and crumbs when 4 or more deep.
   #bar() {
     const screens = this.#stack.map((x) => x.screen), depth = history.state?.phone ?? 0;
     this.#title.textContent = screens.length ? titleOf(this.#site, screens.at(-1)) : '';
@@ -611,8 +611,9 @@ class PhoneHome extends HTMLElement {
     this.#back.hidden = !back;
     this.#back.textContent = back ? `‹ ${back}` : '';
     this.#back.setAttribute('aria-label', back ? `Back to ${back}` : 'Back');
-    // Crumbs only when each screen is its own history entry, so a crumb can step back to it exactly.
-    const show = screens.length >= 3 && screens.length === depth;
+    // Crumbs only past what ‹ and the title already say (3 deep they'd just add the root), and only when each screen
+    // is its own history entry, so a crumb can step back to it exactly.
+    const show = screens.length >= 4 && screens.length === depth;
     this.#crumbs.hidden = !show;
     this.#crumbs.replaceChildren(...(show ? screens.flatMap((sc, i) => {
       const t = titleOf(this.#site, sc);
